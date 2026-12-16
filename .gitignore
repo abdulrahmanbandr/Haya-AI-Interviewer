@@ -1,0 +1,25 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# node
+node_modules/
+.next/
+
+# os / editors
+.DS_Store
+.vscode/
+.idea/
+
+# local data (never commit audio or transcripts)
+*.wav
+*.mp3
+data/
