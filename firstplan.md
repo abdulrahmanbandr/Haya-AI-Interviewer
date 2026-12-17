@@ -120,4 +120,7 @@ JD tailoring refinements, system design and live-coding rounds, multiple persona
 ## Current status
 - Environment: Python and Docker installed. Accounts and keys needed: LiveKit Cloud, Fish Audio, OpenRouter (Deepgram optional, as fallback STT).
 - Done: repo skeleton, `.gitignore`, `.env.example`, git init, `agent/` uv project on Python 3.12 with LiveKit Agents 1.9.3 + Fish, OpenAI, Deepgram, Silero plugins.
-- Next step: fill in `.env`, then start M0 together.
+- M0 done: voice pipeline works end to end (Fish STT + TTS, OpenRouter LLM, LiveKit), per-turn latency logging, interview ends on goodbye/time/answer limit.
+- M1 done: question plan in code (`agent/interview.py`), `next_question` / `time_remaining` tools, max 2 follow-ups per question, text-only mode (`uv run textmode.py`, `--auto strong|average|weak`).
+- Interviewer LLM chosen: Llama 3.3 70B on Groq (~480 ms first token, reliable tool calls). gpt-oss-120b leaked garbage after tool calls; Qwen 3.8 27B got stuck; GLM 5.3 too slow (~4.7 s).
+- Next: M2, CV parsing and planner.
