@@ -1,0 +1,20 @@
+Omar Example - omar@example.com
+Staff ML Platform Engineer
+
+EXPERIENCE
+Staff ML Platform Engineer, BigRetail (2021 - present)
+- Led design of the company-wide model serving platform on Kubernetes (KServe, Triton), serving 120 models at 40k requests/second, p99 latency under 80 ms.
+- Introduced a feature store (Feast on Redis + BigQuery), removing training/serving skew incidents.
+- Cut GPU spend 35% with autoscaling on queue depth, mixed precision and model batching.
+- Mentored 6 engineers; ran the ML platform architecture review.
+Senior Data Engineer, FinCo (2017 - 2021)
+- Built streaming fraud features with Kafka and Flink; migrated batch ETL from Hadoop to Spark on EMR.
+- Owned Terraform for the data platform across 3 AWS accounts.
+ML Engineer, StartupX (2014 - 2017)
+- Recommendation models (matrix factorization, then gradient boosted trees with XGBoost).
+
+EDUCATION
+MSc Computer Science, Example Tech, 2014
+
+SKILLS
+Kubernetes, KServe, Triton, Feast, Kafka, Flink, Spark, Terraform, AWS, GCP, BigQuery, Python, Go, PyTorch, XGBoost, Prometheus, Grafana

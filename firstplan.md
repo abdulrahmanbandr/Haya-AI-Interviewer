@@ -123,4 +123,5 @@ JD tailoring refinements, system design and live-coding rounds, multiple persona
 - M0 done: voice pipeline works end to end (Fish STT + TTS, OpenRouter LLM, LiveKit), per-turn latency logging, interview ends on goodbye/time/answer limit.
 - M1 done: question plan in code (`agent/interview.py`), `next_question` / `time_remaining` tools, max 2 follow-ups per question, text-only mode (`uv run textmode.py`, `--auto strong|average|weak`).
 - Interviewer LLM chosen: Llama 3.3 70B on Groq (~480 ms first token, reliable tool calls). gpt-oss-120b leaked garbage after tool calls; Qwen 3.8 27B got stuck; GLM 5.3 too slow (~4.7 s).
-- Next: M2, CV parsing and planner.
+- M2 done: `backend/` parses PDF/DOCX CVs into a profile (no contact details kept) and builds a plan by level and optional job description (`uv run plan_cli.py cv.pdf --level 0-1 [--jd job.txt]`). Plan rules (one behavioral, system design for 3-5/5+, walkthrough first) are checked in code with one retry. CV-injection test passed. The agent loads the plan via `INTERVIEW_PLAN` or `textmode.py --plan`, and passes its keyterms to Fish STT. Offline model: DeepSeek V4.1 Flash.
+- Next: M3, transcript storage.

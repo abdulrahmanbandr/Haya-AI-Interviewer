@@ -16,8 +16,11 @@ from livekit.plugins import openai  # noqa: E402
 LLM_MODEL = os.getenv("LLM_MODEL") or "meta-llama/llama-3.3-70b-instruct"
 LLM_PROVIDERS = (os.getenv("LLM_PROVIDERS") or "groq").split(",")
 
-# M0/M1 placeholders. In M2 these come from the parsed CV.
-KEYTERMS = [
+# Plan file from the backend planner (backend/plan_cli.py). Empty = generic junior plan.
+INTERVIEW_PLAN = os.getenv("INTERVIEW_PLAN") or None
+
+# Used when the plan has no keyterms (default plan).
+DEFAULT_KEYTERMS = [
     "Kubernetes", "Terraform", "Docker", "PyTorch", "LiveKit",
     "Whisper", "wav2vec", "MLOps", "CI/CD", "AWS",
 ]

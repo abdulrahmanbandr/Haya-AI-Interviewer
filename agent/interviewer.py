@@ -15,14 +15,14 @@ import time
 from livekit.agents import Agent, AgentStateChangedEvent, RunContext, function_tool, get_job_context, llm
 from livekit.agents.beta.tools import EndCallTool
 
-from interview import JUNIOR_AI_ENGINEER_PLAN, InterviewState
+from interview import DEFAULT_PLAN, InterviewState, Plan
 
 logger = logging.getLogger("interviewer")
 
 # Limits, overridable in .env. Time is the main limit; the answer count is a safety stop.
 # An "answer" is any finished user turn, so the intro and follow-up answers count too.
-MAX_MINUTES = float(os.getenv("INTERVIEW_MAX_MINUTES", "20"))
-MAX_ANSWERS = int(os.getenv("INTERVIEW_MAX_ANSWERS", "30"))
+MAX_MINUTES = float(os.getenv("INTERVIEW_MAX_MINUTES") or 20)
+MAX_ANSWERS = int(os.getenv("INTERVIEW_MAX_ANSWERS") or 30)
 MAX_FOLLOWUPS = 2  # per question, then the agent must move on
 
 CLOSING_LINE = (
@@ -31,7 +31,7 @@ CLOSING_LINE = (
 )
 
 INSTRUCTIONS = """\
-You are a technical interviewer running a mock job interview for an AI engineering role.
+You are a technical interviewer running a mock job interview for this role: {role_title}.
 Your words are spoken aloud by a text-to-speech voice, so:
 - Use plain spoken English. No markdown, lists, code, emojis, or symbols.
 - Keep each turn short: at most two sentences.
@@ -62,9 +62,9 @@ Tone:
 
 
 class Interviewer(Agent):
-    def __init__(self, questions: list[str] | None = None) -> None:
+    def __init__(self, plan: Plan = DEFAULT_PLAN) -> None:
         super().__init__(
-            instructions=INSTRUCTIONS,
+            instructions=INSTRUCTIONS.format(role_title=plan.role_title),
             tools=[
                 # Lets the LLM end the interview when the candidate says goodbye.
                 EndCallTool(
@@ -74,11 +74,13 @@ class Interviewer(Agent):
                 )
             ],
         )
-        self.state = InterviewState(
-            questions=questions or JUNIOR_AI_ENGINEER_PLAN, max_minutes=MAX_MINUTES
-        )
+        # .env INTERVIEW_MAX_MINUTES wins over the plan's length, so short test runs stay easy.
+        minutes = MAX_MINUTES if os.getenv("INTERVIEW_MAX_MINUTES") else (plan.max_minutes or MAX_MINUTES)
+        self.state = InterviewState(questions=plan.questions, max_minutes=minutes)
         self._closing = False
         self._close_after_this_speech = False  # set by the limit path
+        self._user_turns_seen = 0  # user turns in the chat so far (updated each reply)
+        self._user_turns_at_question = 0  # user turns when the current question was asked
         self._shut_down = False
 
     async def on_enter(self) -> None:
@@ -94,7 +96,7 @@ class Interviewer(Agent):
     async def next_question(self, context: RunContext) -> str:
         """Get the next question from the interview plan. Call this when the
         candidate has finished answering and you are ready to move on."""
-        question = self.state.next_question()
+        question = self._advance()
         if question is None:
             self._begin_closing("plan finished")
             # Shut down once this reply (the closing line) has finished playing.
@@ -117,9 +119,15 @@ class Interviewer(Agent):
 
     # ---- rules enforced in code -------------------------------------------
 
+    def _advance(self) -> str | None:
+        """Move to the next planned question (used by the tool and the fallback)."""
+        self._user_turns_at_question = self._user_turns_seen
+        return self.state.next_question()
+
     async def llm_node(self, chat_ctx: llm.ChatContext, tools, model_settings):
         """Runs before every agent reply, whether the candidate spoke or typed."""
         answers = sum(1 for m in chat_ctx.messages() if m.role == "user")
+        self._user_turns_seen = answers
 
         # 1. Hard limits: say the closing line without asking the LLM.
         if not self._closing and (answers >= MAX_ANSWERS or self.state.minutes_left <= 0):
@@ -130,27 +138,36 @@ class Interviewer(Agent):
             return
 
         # 2. Follow-up limit: force a move to the next question.
-        if self._answers_on_current_question(chat_ctx) > MAX_FOLLOWUPS:
+        # answers on this question: 1 = the main answer, each extra one answers a follow-up
+        if answers - self._user_turns_at_question - 1 > MAX_FOLLOWUPS:
             chat_ctx = chat_ctx.copy()
             chat_ctx.add_message(
                 role="system",
                 content="The follow-up limit for this question is reached. Call next_question now.",
             )
 
-        async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
-            yield chunk
+        # 3. The LLM call. Groq's Llama sometimes writes a broken tool call and the
+        #    request fails (~1 in 30). Then move on in code instead of crashing.
+        produced = False
+        try:
+            async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+                produced = True
+                yield chunk
+        except Exception as e:
+            if produced:
+                logger.warning("LLM failed mid-reply (%s); stopping this reply", type(e).__name__)
+                return
+            logger.warning("LLM failed (%s); asking the next planned question from code", type(e).__name__)
+            yield self._fallback_reply()
 
-    @staticmethod
-    def _answers_on_current_question(chat_ctx: llm.ChatContext) -> int:
-        """User turns since the last next_question call (or since the start).
-        1 = the main answer; each extra one is an answer to a follow-up."""
-        count = 0
-        for item in reversed(chat_ctx.items):
-            if item.type == "function_call" and item.name == "next_question":
-                break
-            if item.type == "message" and item.role == "user":
-                count += 1
-        return max(0, count - 1)
+    def _fallback_reply(self) -> str:
+        question = self._advance()
+        if question is None:
+            self._begin_closing("plan finished (fallback)")
+            self._close_after_this_speech = True
+            return CLOSING_LINE
+        logger.info("next_question (fallback) -> %d/%d", self.state.index + 1, len(self.state.questions))
+        return f"Thanks. {question}"
 
     # ---- ending -------------------------------------------------------------
 
@@ -160,7 +177,8 @@ class Interviewer(Agent):
         self._closing = True
         logger.info(
             "ending interview: %s (question %d/%d, %.1f min)",
-            reason, self.state.index + 1, len(self.state.questions), self.state.minutes_elapsed,
+            reason, min(self.state.index + 1, len(self.state.questions)), len(self.state.questions),
+            self.state.minutes_elapsed,
         )
 
     def _on_agent_state(self, ev: AgentStateChangedEvent) -> None:

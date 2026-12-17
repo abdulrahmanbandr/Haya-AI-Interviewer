@@ -3,26 +3,29 @@
 Run from agent/:
     uv run textmode.py                  # you type the answers
     uv run textmode.py --auto weak      # an LLM plays the candidate: strong | average | weak
+    uv run textmode.py --plan data/plans/junior_speech.json --auto average   # CV-based plan
 
 Useful for fast prompt changes and for checking tool calls.
 """
 
 import argparse
 import asyncio
+import json
 import logging
 
 import settings  # loads .env first
 from livekit.agents import AgentSession
 from livekit.agents import llm as lk
 
+from interview import Plan, load_plan
 from interviewer import Interviewer
 
 DIM, BOLD, RESET = "\033[2m", "\033[1m", "\033[0m"
 
 PERSONAS = {
-    "strong": "You are a strong junior AI engineer. Give clear, specific, correct answers with concrete details from real projects.",
-    "average": "You are an average junior AI engineer. Your answers are mostly right but sometimes vague or missing details.",
-    "weak": "You are a weak junior AI engineer. Your answers are short, vague, and sometimes wrong. You sometimes say you don't know.",
+    "strong": "You are a strong candidate. Give clear, specific, correct answers with concrete details.",
+    "average": "You are an average candidate. Your answers are mostly right but sometimes vague or missing details.",
+    "weak": "You are a weak candidate. Your answers are short, vague, and sometimes wrong. You sometimes say you don't know.",
 }
 CANDIDATE_RULES = (
     " You are in a spoken job interview. Answer only the interviewer's last question, "
@@ -44,10 +47,15 @@ def print_events(result) -> None:
 class FakeCandidate:
     """An LLM that answers as a candidate with a given skill level."""
 
-    def __init__(self, persona: str) -> None:
+    def __init__(self, persona: str, plan: Plan) -> None:
         self.model = settings.build_llm()
         self.ctx = lk.ChatContext()
-        self.ctx.add_message(role="system", content=PERSONAS[persona] + CANDIDATE_RULES)
+        background = (
+            f" Your CV, as a profile: {json.dumps(plan.profile)}. Answer in line with it."
+            if plan.profile
+            else f" You are applying for: {plan.role_title}."
+        )
+        self.ctx.add_message(role="system", content=PERSONAS[persona] + background + CANDIDATE_RULES)
 
     async def answer(self, interviewer_text: str) -> str:
         self.ctx.add_message(role="user", content=interviewer_text)
@@ -68,14 +76,16 @@ def last_interviewer_text(session: AgentSession) -> str:
     return ""
 
 
-async def main(auto: str | None) -> None:
+async def main(auto: str | None, plan_path: str | None) -> None:
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("interviewer").setLevel(logging.INFO)
     # The built-in end_call tool logs a harmless error here because text mode has no LiveKit job.
     logging.getLogger("livekit").setLevel(logging.CRITICAL)
 
-    agent = Interviewer()
-    candidate = FakeCandidate(auto) if auto else None
+    plan = load_plan(plan_path or settings.INTERVIEW_PLAN)
+    print(f"{DIM}Plan: {plan.role_title}, {len(plan.questions)} questions{RESET}")
+    agent = Interviewer(plan)
+    candidate = FakeCandidate(auto, plan) if auto else None
     closed = asyncio.Event()
 
     async with settings.build_llm() as model, AgentSession(llm=model) as session:
@@ -108,7 +118,9 @@ async def main(auto: str | None) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--auto", choices=PERSONAS, help="let an LLM play the candidate")
+    parser.add_argument("--plan", help="plan JSON from backend/plan_cli.py (default: INTERVIEW_PLAN or generic)")
     try:
-        asyncio.run(main(parser.parse_args().auto))
+        args = parser.parse_args()
+        asyncio.run(main(args.auto, args.plan))
     except (KeyboardInterrupt, EOFError):
         pass

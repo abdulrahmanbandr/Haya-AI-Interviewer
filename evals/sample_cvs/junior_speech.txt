@@ -1,0 +1,21 @@
+Sara Example | sara@example.com | +1 555 0100
+Junior Machine Learning Engineer
+
+SUMMARY
+Recent graduate focused on speech and audio ML. Comfortable with Python, PyTorch and cloud deployment.
+
+EXPERIENCE
+ML Engineering Intern, SoundLabs (Jun 2025 - Dec 2025)
+- Fine-tuned Whisper small on 40 hours of accented English call-center audio, cutting word error rate from 18% to 12%.
+- Built a FastAPI service for batch transcription, containerized with Docker and deployed on AWS ECS.
+- Wrote data cleaning scripts for audio: resampling to 16 kHz, silence trimming, loudness normalization.
+
+PROJECTS
+Keyword spotting on a microcontroller: trained a small CNN on MFCC features (TensorFlow Lite), 92% accuracy on 10 commands, runs on an ESP32.
+Podcast search: transcribed 500 episodes with Whisper, embedded segments with sentence-transformers, built semantic search with FAISS.
+
+EDUCATION
+BSc Computer Science, Example University, 2025. Thesis: data augmentation for low-resource speech recognition (SpecAugment, speed perturbation).
+
+SKILLS
+Python, PyTorch, TensorFlow Lite, Hugging Face Transformers, Whisper, librosa, FastAPI, Docker, AWS (ECS, S3), Git, SQL

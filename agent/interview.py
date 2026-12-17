@@ -1,11 +1,14 @@
 """Interview plan and state, kept in code so the LLM can't drift or lose count.
 
-M1: the plan is hard-coded for a junior AI engineer.
-M2: the planner will build it from the parsed CV, job description and level.
+The plan comes from a JSON file made by the backend planner (backend/plan_cli.py),
+built from the candidate's CV, level and job description. Without one, a generic
+junior AI engineer plan is used.
 """
 
+import json
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # Asked in order. The LLM rephrases each one naturally and may add short follow-ups.
 JUNIOR_AI_ENGINEER_PLAN = [
@@ -18,6 +21,35 @@ JUNIOR_AI_ENGINEER_PLAN = [
     "If a speech recognition model works well in testing but poorly for real users, what could be going on?",
     "What is something in AI engineering you want to get better at, and how are you working on it?",
 ]
+
+
+@dataclass
+class Plan:
+    role_title: str
+    questions: list[str]
+    keyterms: list[str] = field(default_factory=list)
+    max_minutes: float | None = None  # None = use INTERVIEW_MAX_MINUTES
+    profile: dict = field(default_factory=dict)  # parsed CV, used by text-mode fake candidates
+
+
+DEFAULT_PLAN = Plan(role_title="junior AI engineer", questions=JUNIOR_AI_ENGINEER_PLAN)
+
+
+def load_plan(path: str | Path | None) -> Plan:
+    """Load a plan file from the backend planner. No path = the default plan."""
+    if not path:
+        return DEFAULT_PLAN
+    path = Path(path)
+    if not path.is_absolute() and not path.exists():
+        path = Path(__file__).resolve().parent.parent / path  # relative to the project root
+    data = json.loads(path.read_text())
+    return Plan(
+        role_title=data["role_title"],
+        questions=[q["text"] for q in data["questions"]],
+        keyterms=data.get("keyterms", []),
+        max_minutes=data.get("max_minutes"),
+        profile=data.get("profile", {}),
+    )
 
 
 @dataclass
