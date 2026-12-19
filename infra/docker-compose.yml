@@ -1,0 +1,21 @@
+# Local dev services. Run from the project root:
+#   docker compose -f infra/docker-compose.yml --env-file .env up -d
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: interviews
+      POSTGRES_USER: interviews
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"   # localhost only
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/001-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U interviews -d interviews"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  pgdata:

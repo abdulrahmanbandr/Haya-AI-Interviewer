@@ -24,6 +24,7 @@ from livekit.plugins import fishaudio, silero
 from interview import load_plan
 from interviewer import Interviewer
 from latency import attach_metrics
+from transcript import TranscriptRecorder
 
 server = AgentServer()
 
@@ -49,7 +50,11 @@ async def entrypoint(ctx: JobContext) -> None:
     )
     attach_metrics(session, ctx)
 
-    await session.start(room=ctx.room, agent=Interviewer(plan))
+    agent = Interviewer(plan)
+    recorder = TranscriptRecorder(session, agent, source="voice")
+    ctx.add_shutdown_callback(recorder.save)  # runs on every ending, including disconnects
+
+    await session.start(room=ctx.room, agent=agent)
 
 
 if __name__ == "__main__":

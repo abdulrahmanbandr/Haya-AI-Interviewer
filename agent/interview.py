@@ -29,6 +29,7 @@ class Plan:
     questions: list[str]
     keyterms: list[str] = field(default_factory=list)
     max_minutes: float | None = None  # None = use INTERVIEW_MAX_MINUTES
+    level: str | None = None  # "0-1", "1-3", "3-5", "5+"; None for the default plan
     profile: dict = field(default_factory=dict)  # parsed CV, used by text-mode fake candidates
 
 
@@ -42,12 +43,19 @@ def load_plan(path: str | Path | None) -> Plan:
     path = Path(path)
     if not path.is_absolute() and not path.exists():
         path = Path(__file__).resolve().parent.parent / path  # relative to the project root
+    if not path.exists():
+        plans = sorted(p.name for p in path.parent.glob("*.json")) if path.parent.exists() else []
+        raise SystemExit(
+            f"Plan file not found: {path}\n"
+            f"Plans you have: {', '.join(plans) or 'none (make one with backend/plan_cli.py)'}"
+        )
     data = json.loads(path.read_text())
     return Plan(
         role_title=data["role_title"],
         questions=[q["text"] for q in data["questions"]],
         keyterms=data.get("keyterms", []),
         max_minutes=data.get("max_minutes"),
+        level=data.get("level"),
         profile=data.get("profile", {}),
     )
 

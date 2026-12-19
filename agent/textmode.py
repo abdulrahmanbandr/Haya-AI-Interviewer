@@ -19,6 +19,7 @@ from livekit.agents import llm as lk
 
 from interview import Plan, load_plan
 from interviewer import Interviewer
+from transcript import TranscriptRecorder
 
 DIM, BOLD, RESET = "\033[2m", "\033[1m", "\033[0m"
 
@@ -79,6 +80,7 @@ def last_interviewer_text(session: AgentSession) -> str:
 async def main(auto: str | None, plan_path: str | None) -> None:
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("interviewer").setLevel(logging.INFO)
+    logging.getLogger("transcript").setLevel(logging.INFO)
     # The built-in end_call tool logs a harmless error here because text mode has no LiveKit job.
     logging.getLogger("livekit").setLevel(logging.CRITICAL)
 
@@ -90,6 +92,7 @@ async def main(auto: str | None, plan_path: str | None) -> None:
 
     async with settings.build_llm() as model, AgentSession(llm=model) as session:
         session.on("close", lambda _: closed.set())
+        recorder = TranscriptRecorder(session, agent, source="text")
         await session.start(agent)
 
         # Wait for the greeting from on_enter.
@@ -109,6 +112,8 @@ async def main(auto: str | None, plan_path: str | None) -> None:
                 print_events(await session.run(user_input=text))
             except RuntimeError:
                 break  # session already closed (e.g. the agent called end_call)
+
+        await recorder.save()
 
     s = agent.state
     print(f"\n{DIM}Done: question {min(s.index + 1, len(s.questions))}/{len(s.questions)}, "
