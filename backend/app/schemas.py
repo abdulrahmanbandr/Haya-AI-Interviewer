@@ -70,3 +70,33 @@ class InterviewPlan(BaseModel):
     keyterms: list[str] = Field(
         description="Up to 30 technical words and names likely to be spoken, to help speech recognition."
     )
+
+
+# ---- evaluation report ---------------------------------------------------------
+
+Verdict = Literal["correct", "partially_correct", "incorrect", "not_answered"]
+
+
+class QuestionEvaluation(BaseModel):
+    question: str = Field(description="The main question, cleaned up as one clear sentence.")
+    answer_summary: str = Field(
+        description="What the candidate said, cleaned of filler and recognition errors, in 1-3 sentences. "
+        "Include what they added in follow-ups."
+    )
+    verdict: Verdict
+    evidence: list[str] = Field(
+        description="1-3 short quotes copied word for word from the candidate's answers that support the "
+        "verdict. Empty only if the verdict is not_answered."
+    )
+    explanation: str = Field(description="Why this verdict: what was right, wrong or missing. 2-4 sentences.")
+    ideal_answer: str = Field(description="What a strong answer would cover, in 3-5 sentences, at this level.")
+
+
+class OverallFeedback(BaseModel):
+    summary: str = Field(description="Overall impression in 2-3 sentences. Honest, specific, not harsh.")
+    strengths: list[str] = Field(description="2-4 specific strengths, each tied to a question or answer.")
+    weak_areas: list[str] = Field(description="2-4 specific areas to improve, each with a concrete next step.")
+    structure_feedback: str = Field(
+        description="How well answers were structured (e.g. STAR for behavioral: situation, task, action, "
+        "result; clear steps for technical), with one concrete tip. 2-4 sentences."
+    )

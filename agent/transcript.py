@@ -48,8 +48,9 @@ class TranscriptRecorder:
         item = ev.item
         if item.type != "message" or item.role not in ("user", "assistant") or not item.text_content:
             return
-        # The agent's question index is current: a tool call advances it before the
-        # question is spoken, and answers come after it.
+        # Let the agent apply what this reply changes first (e.g. moving to the next
+        # question), so the turn is tagged with the question it actually belongs to.
+        self.agent.commit_pending(item)
         idx = self.agent.state.index
         n = len(self.agent.state.questions)
         self.turns.append(Turn(

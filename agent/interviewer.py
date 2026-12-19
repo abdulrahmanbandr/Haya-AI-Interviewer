@@ -19,7 +19,7 @@ import re
 import time
 
 from livekit import rtc
-from livekit.agents import Agent, AgentStateChangedEvent, get_job_context, llm
+from livekit.agents import Agent, get_job_context, llm
 
 from interview import DEFAULT_PLAN, InterviewState, Plan
 
@@ -76,7 +76,10 @@ class Interviewer(Agent):
         self.plan = plan
         self.end_reason = "disconnected"  # overwritten when the interview ends normally
         self._closing = False
-        self._close_after_this_speech = False
+        # What the last prepared reply would change (next question, or closing). Applied only
+        # once that reply is actually spoken: in voice mode LiveKit prepares replies early
+        # (preemptive generation) and throws some away, which used to skip questions.
+        self._pending = None
         self._user_turns_seen = 0  # user turns in the chat so far (updated each reply)
         self._user_turns_at_question = 0  # user turns when the current question was asked
         self._shut_down = False
@@ -84,7 +87,7 @@ class Interviewer(Agent):
 
     async def on_enter(self) -> None:
         self.state.started_at = time.monotonic()
-        self.session.on("agent_state_changed", self._on_agent_state)
+        self.session.on("conversation_item_added", lambda ev: self.commit_pending(ev.item))
         self.session.generate_reply(
             instructions="Greet the candidate in one sentence and ask them to briefly introduce themselves."
         )
@@ -95,12 +98,14 @@ class Interviewer(Agent):
         """Runs before every agent reply, whether the candidate spoke or typed."""
         answers = sum(1 for m in chat_ctx.messages() if m.role == "user")
         self._user_turns_seen = answers
+        self._pending = None  # this run replaces any earlier prepared reply
 
         # 1. Hard limits: say the closing line without asking the LLM.
-        if not self._closing and (answers >= MAX_ANSWERS or self.state.minutes_left <= 0):
-            self._begin_closing("answer limit" if answers >= MAX_ANSWERS else "time limit")
         if self._closing:
             yield CLOSING_LINE
+            return
+        if answers >= MAX_ANSWERS or self.state.minutes_left <= 0:
+            yield self._propose_closing("answer limit" if answers >= MAX_ANSWERS else "time limit")
             return
 
         # 2. Follow-up limit: move on without asking the LLM.
@@ -151,8 +156,7 @@ class Interviewer(Agent):
         text = _clean(raw)
 
         if "END" in markers:
-            self._begin_closing("candidate ended")
-            return CLOSING_LINE
+            return self._propose_closing("candidate ended")
         if self._user_turns_seen == 0:  # the greeting: nothing to move on from yet
             return text or "Hello, welcome to the interview. Could you briefly introduce yourself?"
         if "NEXT" in markers or self.state.index < 0:  # after the intro, always start the plan
@@ -166,14 +170,29 @@ class Interviewer(Agent):
         return text
 
     def _move_on(self, ack: str) -> str:
-        """Ask the next planned question from code, exactly as planned."""
-        self._user_turns_at_question = self._user_turns_seen
-        question = self.state.next_question()
-        if question is None:
-            self._begin_closing("plan finished")
-            return CLOSING_LINE
-        logger.info("next_question -> %d/%d", self.state.index + 1, len(self.state.questions))
-        return f"{ack} {question}"
+        """Ask the next planned question from code, exactly as planned.
+        The plan only advances once this reply is spoken (see commit_pending)."""
+        nxt, turns = self.state.index + 1, self._user_turns_seen
+        if nxt >= len(self.state.questions):
+            return self._propose_closing("plan finished")
+        self._pending = lambda: self._start_question(nxt, turns)
+        return f"{ack} {self.state.questions[nxt]}"
+
+    def _propose_closing(self, reason: str) -> str:
+        self._pending = lambda: self._begin_closing(reason)
+        return CLOSING_LINE
+
+    def _start_question(self, i: int, user_turns: int) -> None:
+        self.state.index = i
+        self._user_turns_at_question = user_turns
+        logger.info("next_question -> %d/%d", i + 1, len(self.state.questions))
+
+    def commit_pending(self, item) -> None:
+        """Apply what the reply that was just spoken changes. A reply enters the chat
+        history only after it has played, so this is when it really happened."""
+        if item.type == "message" and item.role == "assistant" and self._pending:
+            apply, self._pending = self._pending, None
+            apply()
 
     async def tts_node(self, text, model_settings):
         """Speech output. Adds a short silence before the first line (see LEAD_IN_SILENCE_S)."""
@@ -194,21 +213,17 @@ class Interviewer(Agent):
     # ---- ending ----------------------------------------------------------------
 
     def _begin_closing(self, reason: str) -> None:
+        """Runs after the closing line has been spoken (see commit_pending)."""
         if self._closing:
             return
         self._closing = True
-        self._close_after_this_speech = True
         self.end_reason = reason
         logger.info(
             "ending interview: %s (question %d/%d, %.1f min)",
             reason, min(self.state.index + 1, len(self.state.questions)), len(self.state.questions),
             self.state.minutes_elapsed,
         )
-
-    def _on_agent_state(self, ev: AgentStateChangedEvent) -> None:
-        # Shut down once the closing line has finished playing.
-        if self._close_after_this_speech and ev.old_state == "speaking" and ev.new_state == "listening":
-            self._shutdown()
+        self._shutdown()
 
     def _shutdown(self) -> None:
         if self._shut_down:
