@@ -6,9 +6,19 @@ Run from agent/:
 
 Use a CV-based plan from the backend planner:
     INTERVIEW_PLAN=../data/plans/<name>.json uv run main.py console
+
+For the website, run the worker in dev mode (it joins rooms the website creates):
+    uv run main.py dev --log-level info
+A website room carries its plan as room metadata. At the end the transcript is sent to the
+candidate's browser; nothing is stored (set SAVE_TRANSCRIPTS=1 to keep a copy in development).
 """
 
+import asyncio
+import logging
+
+
 import settings  # noqa: F401  (loads .env first)
+from livekit import rtc
 from livekit.agents import (
     AgentServer,
     AgentSession,
@@ -21,17 +31,30 @@ from livekit.agents import (
 )
 from livekit.plugins import fishaudio, silero
 
-from interview import load_plan
+from interview import DEFAULT_PLAN, load_plan, plan_from_metadata
 from interviewer import Interviewer
 from latency import attach_metrics
 from transcript import TranscriptRecorder
 
+logger = logging.getLogger("main")
+
 server = AgentServer()
+
+WEB_ROOM_PREFIX = "haya-"
+
+
+def choose_plan(room_name: str, metadata: str):
+    if room_name.startswith(WEB_ROOM_PREFIX) and metadata:  # created by the website
+        return plan_from_metadata(metadata)
+    if settings.INTERVIEW_PLAN:  # console / local testing
+        return load_plan(settings.INTERVIEW_PLAN)
+    return DEFAULT_PLAN
 
 
 @server.rtc_session()
 async def entrypoint(ctx: JobContext) -> None:
-    plan = load_plan(settings.INTERVIEW_PLAN)
+    plan = choose_plan(ctx.job.room.name, ctx.job.room.metadata)
+    logger.info("plan: %s (%d questions)", plan.role_title, len(plan.questions))
     session = AgentSession(
         # Keyterms from the CV help the recognizer with technical words.
         stt=fishaudio.STT(model="transcribe-stream-2", keyterms=plan.keyterms or settings.DEFAULT_KEYTERMS),
@@ -52,9 +75,28 @@ async def entrypoint(ctx: JobContext) -> None:
 
     agent = Interviewer(plan)
     recorder = TranscriptRecorder(session, agent, source="voice")
-    ctx.add_shutdown_callback(recorder.save)  # runs on every ending, including disconnects
+    agent.on_finished = lambda: recorder.deliver(ctx.room)  # transcript → the browser
+    ctx.add_shutdown_callback(recorder.save)  # development only (SAVE_TRANSCRIPTS=1)
 
-    await session.start(room=ctx.room, agent=agent)
+    await ctx.connect()
+    if ctx.job.room.name.startswith(WEB_ROOM_PREFIX):
+        # The website calls this once the microphone is on and Haya's sound is playing.
+        agent.candidate_ready = asyncio.Event()
+
+        @ctx.room.local_participant.register_rpc_method("haya.ready")
+        async def candidate_ready(data: rtc.RpcInvocationData) -> str:
+            agent.candidate_ready.set()
+            return "ok"
+
+    # record=False: LiveKit Cloud would otherwise keep audio and transcripts of each call.
+    await session.start(room=ctx.room, agent=agent, record=False)
+
+    # The website's End button calls this. The transcript then arrives separately on the
+    # "haya.transcript" text stream, just before the agent leaves.
+    @ctx.room.local_participant.register_rpc_method("haya.end")
+    async def end_interview(data: rtc.RpcInvocationData) -> str:
+        await agent.end_now("candidate ended")
+        return "ok"
 
 
 if __name__ == "__main__":

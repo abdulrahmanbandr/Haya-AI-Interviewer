@@ -41,7 +41,7 @@ def _scoreline(r: Report) -> str:
 def to_markdown(r: Report) -> str:
     t, o = r.transcript, r.overall
     out = [
-        "# Mock interview report",
+        "# Haya · Mock interview report",
         "",
         f"**Role:** {t.role_title}  ",
         f"**Level:** {LEVEL_NAMES.get(t.level or '', 'not given')}  ",
@@ -107,11 +107,23 @@ class _PDF(FPDF):
             s = s.replace(a, b)
         return s.encode("latin-1", "replace").decode("latin-1")
 
+    def header(self) -> None:
+        """Faint diagonal "Haya Interviewer" watermark, drawn first so content sits on top."""
+        x, y = self.get_x(), self.get_y()
+        self.set_font(self.family, "B", 54)
+        self.set_text_color(238, 239, 244)  # very light grey: white would not show on a white page
+        text = "Haya Interviewer"
+        w = self.get_string_width(text)
+        cx, cy = self.w / 2, self.h / 2
+        with self.rotation(35, cx, cy):
+            self.text(cx - w / 2, cy, text)
+        self.set_xy(x, y)
+
     def footer(self) -> None:
         self.set_y(-12)
         self.set_font(self.family, "", 8)
         self.set_text_color(130, 130, 130)
-        self.cell(0, 6, self.txt(f"Mock interview report  ·  page {self.page_no()}"), align="C")
+        self.cell(0, 6, self.txt(f"Haya Interviewer  ·  mock interview report  ·  page {self.page_no()}"), align="C")
 
     # helpers
     def heading(self, s: str, size: float = 14, top: float = 6) -> None:
@@ -161,7 +173,7 @@ def to_pdf(r: Report, path: Path) -> None:
 
     pdf.set_font(pdf.family, "B", 20)
     pdf.set_text_color(15, 15, 15)
-    pdf.multi_cell(0, 10, pdf.txt("Mock interview report"), align="L", new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(0, 10, pdf.txt("Haya · Mock interview report" if pdf.unicode else "Haya - Mock interview report"), align="L", new_x="LMARGIN", new_y="NEXT")
     pdf.ln(1)
     meta = (f"{t.role_title}  ·  {LEVEL_NAMES.get(t.level or '', 'level not given')}  ·  {_date(r)}"
             if pdf.unicode else f"{t.role_title} | {LEVEL_NAMES.get(t.level or '', 'level not given')} | {_date(r)}")

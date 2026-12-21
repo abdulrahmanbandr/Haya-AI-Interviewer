@@ -1,0 +1,109 @@
+/* Haya design system. Base look adapted from the "Flowstate" hero reference:
+   near-black base, glass pills, white pill buttons, Onest. */
+
+:root {
+  --hero-base: #04050c;
+  --heading: #eef0f6;
+  --body-muted: #b9becf;
+  --on-media: #ffffff;
+  --action-inverse: #ffffff;
+  --action-inverse-fg: #2f2f33;
+  --glass-fill: rgba(255, 255, 255, 0.08);
+  --glass-fill-strong: rgba(255, 255, 255, 0.12);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --scrim: rgba(4, 5, 12, 0.46);
+  --scrim-strong: rgba(4, 5, 12, 0.68);
+  --scrim-soft: rgba(4, 5, 12, 0.12);
+  --duration-fast: 150ms;
+  --ease-entrance: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Haya: verdict colours from the same ink band */
+  --cyan: #3ee6ff;
+  --violet: #9b7bff;
+  --magenta: #ff4fd8;
+  --grey: #8a90a3;
+}
+
+/* Adaptive rem grid: the layout scales with the viewport. */
+html { font-size: 16px; }
+@media (max-width: 1920px) { html { font-size: 0.833333vw; } }
+@media (max-width: 1440px) { html { font-size: 1.111111vw; } }
+@media (max-width: 1024px) { html { font-size: 1.5625vw; } }
+@media (max-width: 640px)  { html { font-size: 4.444444vw; } }
+/* Never smaller than readable on very wide or very narrow screens */
+@media (min-width: 1921px) { html { font-size: 16px; } }
+
+* { margin: 0; box-sizing: border-box; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+input, select, textarea { font: inherit; color: inherit; }
+
+body {
+  background: var(--hero-base);
+  color: var(--heading);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- shared pieces ---- */
+
+.glass {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-fill);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  height: 2.5rem; padding: 0 1.125rem; border-radius: 9999px;
+  background: var(--action-inverse); color: var(--action-inverse-fg);
+  font-size: 0.85rem; font-weight: 500; white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+  transition: background var(--duration-fast) var(--ease-entrance), opacity var(--duration-fast);
+}
+.pill:hover { background: rgba(255, 255, 255, 0.85); }
+.pill:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
+.pill:disabled { opacity: 0.45; cursor: not-allowed; }
+.pill.ghost { background: var(--glass-fill); color: var(--heading); border: 1px solid var(--glass-border); }
+.pill.ghost:hover { background: var(--glass-fill-strong); }
+@media (min-width: 640px) { .pill { height: 2.75rem; padding: 0 1.375rem; font-size: 0.95rem; } }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  border-radius: 9999px; padding: 0.4rem 0.875rem;
+  font-size: 0.72rem; color: var(--body-muted);
+}
+@media (min-width: 640px) { .badge { font-size: 0.8rem; } }
+
+.scrim {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(115% 95% at 50% 46%,
+    var(--scrim-strong) 0%, var(--scrim-strong) 24%, var(--scrim) 52%, var(--scrim-soft) 100%);
+}
+
+/* ---- reveals ---- */
+
+.reveal {
+  opacity: 0;
+  transform: translateY(1.25rem);
+  transition: opacity 700ms var(--ease-entrance), transform 700ms var(--ease-entrance);
+}
+.reveal.from-top { transform: translateY(-0.75rem); }
+.reveal.in { opacity: 1; transform: none; }
+
+.word {
+  display: inline-block;
+  opacity: 0;
+  transition-property: opacity, transform;
+  transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); /* easeOutCubic */
+}
+.word.in { opacity: 1; transform: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal, .word { opacity: 1 !important; transform: none !important; transition: none !important; }
+}
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}

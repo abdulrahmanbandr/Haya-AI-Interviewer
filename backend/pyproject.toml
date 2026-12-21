@@ -4,11 +4,15 @@ version = "0.1.0"
 description = "CV parsing, interview planning, sessions, evaluator and export"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "fastapi>=0.168.3",
     "fpdf2>=2.9.0",
+    "livekit-api>=2.1.0",
     "openai>=3.72.0",
     "psycopg[binary]>=3.3.10",
     "pydantic>=2.14.4",
     "pypdf>=7.4.1",
     "python-docx>=1.2.0",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.37",
+    "uvicorn[standard]>=0.58.0",
 ]

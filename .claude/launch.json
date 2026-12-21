@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "haya-web",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd frontend && npm run dev"],
+      "port": 3000
+    },
+    {
+      "name": "haya-api",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd backend && uv run uvicorn app.api:app --reload --port 8000"],
+      "port": 8000
+    },
+    {
+      "name": "haya-agent",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd agent && uv run main.py dev --log-level info"],
+      "port": 8081
+    }
+  ]
+}

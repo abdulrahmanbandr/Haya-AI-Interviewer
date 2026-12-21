@@ -6,6 +6,7 @@ junior AI engineer plan is used.
 """
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -85,3 +86,16 @@ class InterviewState:
     @property
     def questions_left(self) -> int:
         return max(0, len(self.questions) - (self.index + 1))
+
+
+
+def plan_from_metadata(metadata: str) -> Plan:
+    """The plan the website attached to the room (backend POST /api/session)."""
+    data = json.loads(metadata)
+    return Plan(
+        role_title=data["role_title"],
+        questions=list(data["questions"]),
+        keyterms=list(data.get("keyterms", [])),
+        max_minutes=data.get("minutes"),
+        level=data.get("level"),
+    )

@@ -1,10 +1,10 @@
-"""Records every interview turn and saves the transcript when the session ends.
+"""Records every interview turn and hands the transcript over when the interview ends.
 
-Saved to Postgres (DATABASE_URL). If the database can't be reached, the transcript
-is written to data/transcripts/<id>.json instead, so an interview is never lost.
+Privacy: by default nothing is stored. On the website the transcript is sent to the
+candidate's browser (deliver), which asks the backend to grade it; it lives only in that tab.
 
-Privacy: text only (no audio), no CV details. Rows expire after 30 days
-(backend/cleanup.py deletes them).
+For local development only, SAVE_TRANSCRIPTS=1 also saves it to Postgres (DATABASE_URL),
+or to data/transcripts/<id>.json if the database can't be reached.
 """
 
 import json
@@ -16,13 +16,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import asyncpg
+from livekit import rtc
 from livekit.agents import AgentSession, ConversationItemAddedEvent
 
+from goodbye import is_only_goodbye
 from interviewer import Interviewer
 
 logger = logging.getLogger("transcript")
 
 ROOT = Path(__file__).resolve().parent.parent
+
+SAVE_TRANSCRIPTS = os.getenv("SAVE_TRANSCRIPTS", "").lower() in ("1", "true", "yes")
+TRANSCRIPT_TOPIC = "haya.transcript"  # the website listens on this text-stream topic
 
 
 @dataclass
@@ -61,10 +66,53 @@ class TranscriptRecorder:
             interrupted=bool(item.interrupted),
         ))
 
+    def payload(self) -> dict:
+        """What the website needs to get the report graded (backend POST /api/report)."""
+        self._untag_goodbye()
+        h = self._header()
+        return {
+            "role_title": h["role_title"], "level": h["level"], "questions": h["questions"],
+            "questions_asked": h["questions_asked"], "end_reason": h["end_reason"],
+            "started_at": h["started_at"].isoformat(),
+            "turns": [{"speaker": t.speaker, "text": t.text, "question_idx": t.question_idx} for t in self.turns],
+        }
+
+    def _untag_goodbye(self) -> None:
+        """A goodbye is not an answer: detach it from its question so it is never graded."""
+        for t in self.turns:
+            if t.speaker == "candidate" and is_only_goodbye(t.text):
+                t.question_idx = None
+        # Said in other words and recognized by the LLM ("I think I'm done here").
+        last = next((t for t in reversed(self.turns) if t.speaker == "candidate"), None)
+        if self.agent.said_goodbye and last and len(last.text.split()) <= 12:
+            last.question_idx = None
+
+    def _questions_asked(self) -> int:
+        """Questions to grade. If the candidate left instead of answering the last one, skip it."""
+        s = self.agent.state
+        n = min(s.index + 1, len(s.questions))
+        answered = {t.question_idx for t in self.turns if t.speaker == "candidate"}
+        return n - 1 if n and self.agent.end_reason == "candidate ended" and n not in answered else n
+
+    async def deliver(self, room: rtc.Room) -> None:
+        """Send the transcript to the candidate's browser. Nothing is kept here."""
+        candidates = [p.identity for p in room.remote_participants.values()
+                      if p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_AGENT]
+        if not candidates:
+            logger.info("no candidate in the room; transcript not delivered")
+            return
+        await room.local_participant.send_text(
+            json.dumps(self.payload()), topic=TRANSCRIPT_TOPIC,
+            destination_identities=candidates, compress=False,
+        )
+        logger.info("transcript delivered to the browser (%d turns)", len(self.turns))
+
     async def save(self) -> None:
-        if self._saved:
+        """Development only (SAVE_TRANSCRIPTS=1). Off by default: Haya stores nothing."""
+        if self._saved or not SAVE_TRANSCRIPTS:
             return
         self._saved = True
+        self._untag_goodbye()
         if not any(t.speaker == "candidate" for t in self.turns):
             logger.info("no candidate answers; transcript not saved")
             return
@@ -86,7 +134,7 @@ class TranscriptRecorder:
             "role_title": self.agent.plan.role_title,
             "level": self.agent.plan.level,
             "questions": s.questions,
-            "questions_asked": min(s.index + 1, len(s.questions)),
+            "questions_asked": self._questions_asked(),
             "end_reason": self.agent.end_reason,
             "source": self.source,
         }

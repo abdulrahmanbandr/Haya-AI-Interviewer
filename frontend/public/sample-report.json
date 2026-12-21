@@ -1,0 +1,127 @@
+{
+ "interview": {
+  "role_title": "Junior Machine Learning Engineer, Speech and Audio",
+  "level": "0-1",
+  "started_at": "2026-12-19T15:39:41.977684+00:00",
+  "questions_total": 8,
+  "questions_answered": 8,
+  "end_reason": "candidate ended"
+ },
+ "overall": {
+  "summary": "Overall: You have a solid junior foundation and no answers were marked incorrect. You scored 3 correct and 5 partially correct. The main pattern is that your answers are usually directionally right but stay too high-level. You describe standard pipelines well, but you often stop before the details that prove hands-on ownership: exact preprocessing choices, training configuration, evaluation setup, root causes, and measurable outcomes. For a competitive junior ML audio role, that is the gap to close.",
+  "strengths": [
+   "You correctly explained WER as a comparison against a reference transcript and named substitutions, deletions, and insertions.",
+   "You correctly explained why 16 kHz resampling and silence trimming matter for ASR input.",
+   "You correctly described the sentence-transformers + FAISS retrieval pipeline: dense embeddings indexed for efficient similarity search.",
+   "You have real project exposure across Whisper fine-tuning, ESP32 keyword spotting, podcast search, and FastAPI/ECS serving.",
+   "You gave some concrete numbers, such as WER 18% to 12% and 92% accuracy, which is good.",
+   "You can structure a troubleshooting sequence in a logical order."
+  ],
+  "weak_areas": [
+   "Whisper fine-tuning: you were vague on transcript preparation, train/validation/test splitting, augmentation, the actual fine-tuning method, and how WER was computed. You also said Whisper has built-in accent handling, which is misleading. Accent adaptation comes from fine-tuning on accented data, not from a built-in Whisper feature.",
+   "Fine-tuning layers and learning rate: your answer was generic. You did not specify encoder vs. decoder layers, how many layers, numerical learning rates, warmup, or schedule choice.",
+   "MFCC and ESP32: your MFCC rationale was broadly correct but generic. You did not explain the mel-scale/DCT motivation or why MFCCs are especially suitable for embedded keyword spotting. The accuracy tradeoff was only qualitative: 'small impact' with 92% accuracy, but no baseline or measured drop.",
+   "FastAPI/ECS bottleneck: you covered basic monitoring, logs, and scaling, but did not mention profiling, distributed tracing, load testing, queue/backlog checks, FastAPI async/concurrency issues, model inference costs, or downstream dependency bottlenecks.",
+   "Troubleshooting story: you listed sensible debugging steps, but never named the actual root cause, the diagnostic that pointed to it, or the specific fix. The story had no concrete resolution or measurable outcome.",
+   "Retrieval answer was correct but slightly high-level: you did not mention that the query is embedded with the same model, the similarity metric, or the FAISS index type."
+  ],
+  "structure_feedback": "Your communication is clear and structured, but you often stop at the 'what' rather than the 'how' and 'why'. Interviewers for speech/audio ML roles want to hear the details that prove you actually did the work: dataset size, hours, speakers, split strategy, preprocessing steps, model configuration, evaluation metric computation, failure modes, and what you changed after debugging. When you do not know something, say what you would measure or try next. That is better than a vague claim."
+ },
+ "evaluations": [
+  {
+   "question": "Walk me through the process you used to fine-tune Whisper on accented English call-center audio, from preparing the raw audio to evaluating the final word error rate.",
+   "answer_summary": "The candidate described cleaning and preprocessing raw call-center audio by resampling to 16 kHz, trimming silence, and normalizing loudness, then fine-tuning Whisper small with Hugging Face Transformers and evaluating WER on a test set, reducing it from 18% to 12%. In the follow-up, they said they tuned learning rate, batch size, epochs, and warm-up steps, and claimed Whisper's built-in multilingual and accent handling helped adaptation.",
+   "verdict": "partially_correct",
+   "evidence": [
+    "resampling it to 16 kHz, trimming silence, and normalizing the loudness to prepare it for fine-tuning",
+    "I was able to cut the word error rate from 18% to 12%",
+    "utilized the pre-trained Whisper model's built-in support for multi-language and accent handling"
+   ],
+   "explanation": "The answer gives a plausible high-level pipeline and a concrete WER improvement, which is reasonable for a junior candidate. However, it is vague on important steps such as transcript preparation, train/validation/test splitting, augmentation, the actual fine-tuning method, and how WER was computed. The claim that Whisper has built-in accent handling is misleading; accent adaptation would come from fine-tuning on the accented data, not from a built-in Whisper feature.",
+   "ideal_answer": "A strong answer would describe collecting call-center audio with paired transcripts, cleaning and resampling to 16 kHz, trimming silence, normalizing loudness, and possibly augmenting with noise, speed, or pitch changes. It would explain splitting data by speaker or call to avoid leakage, tokenizing transcripts, and fine-tuning Whisper with Hugging Face Transformers while tuning learning rate, batch size, warm-up, and epochs, perhaps using LoRA or freezing parts of the encoder. Evaluation should include decoding with beam search and computing WER/CER on a held-out test set after text normalization, reporting both baseline and final numbers. It should also clarify that accent adaptation comes from fine-tuning, not from a built-in Whisper accent-handling feature."
+  },
+  {
+   "question": "What does word error rate measure in speech recognition, and what types of errors does it count?",
+   "answer_summary": "The candidate said WER measures the number of incorrect words in a system's output relative to the reference transcription, and that it counts substitutions (word replaced by another), deletions (word missed), and insertions (extra word added). They added that it gives an overall measure of how accurately the system recognizes spoken words.",
+   "verdict": "correct",
+   "evidence": [
+    "measures the number of incorrect words in a speech recognition system's output, compared to the reference transcription",
+    "substitutions, where a word is replaced by another word, deletions, where a word is missed, and insertions, where an extra word is added"
+   ],
+   "explanation": "The candidate correctly identifies WER as a comparison against a reference transcript and names all three error types (substitutions, deletions, insertions), which is the core of the answer at junior level. What is missing is the normalization detail: WER is (S+D+I)/N where N is the number of reference words, so it is a rate, not a raw count, and can exceed 100% when insertions are numerous. They also did not mention that it is computed after an alignment and that it ignores meaning or word order beyond that alignment, but these are refinements rather than errors.",
+   "ideal_answer": "Word error rate measures how many word-level errors a recognizer makes relative to a human reference transcript, computed as WER = (S + D + I) / N, where S, D and I are substitutions, deletions and insertions and N is the number of words in the reference. Substitutions replace a reference word with a different one, deletions omit a reference word, and insertions add a word not present in the reference. Because the denominator is the reference length, WER is a rate and can exceed 100% if the system inserts many extra words. It is computed after aligning hypothesis and reference (e.g. minimum-edit-distance alignment) and it does not capture semantic correctness, punctuation or formatting."
+  },
+  {
+   "question": "Why do resampling audio to 16 kHz and trimming silence matter for what the model sees?",
+   "answer_summary": "The candidate said 16 kHz resampling matters because many ASR models such as Whisper expect that rate and it reduces the amount of data to process. They said trimming silence removes pauses and quiet periods so the model focuses on spoken words and is less likely to overfit to noise, giving more relevant, concise training data and better performance.",
+   "verdict": "correct",
+   "evidence": [
+    "many speech recognition models, including Whisper, are designed to work with audio at this specific sampling rate",
+    "removes unnecessary pauses and quiet periods from the audio, which can help the model focus on the actual spoken words",
+    "reduce the risk of overfitting to noise or background sounds"
+   ],
+   "explanation": "The answer captures the two main reasons at a junior level: a fixed 16 kHz rate matches the expected input of standard ASR front-ends and cuts compute, and silence trimming removes non-speech frames so the model spends capacity on speech. The overfitting-to-noise phrasing is a bit loose, and the answer does not mention consistency of frame/mel-spectrogram dimensions or the risk of over-trimming, but nothing stated is wrong.",
+   "ideal_answer": "Resampling to 16 kHz standardizes the input so every clip has the same sample rate and therefore the same frame rate and mel-spectrogram dimensions the model (e.g. Whisper, wav2vec) was trained on; a mismatched rate would distort pitch/tempo and break the expected feature shape, and a lower rate also cuts compute and memory. Trimming silence removes non-speech frames so the model's limited context is spent on speech, shortens sequences (faster training and inference) and reduces train/deployment mismatch. A strong answer also notes the caveat that aggressive trimming can clip soft speech or prosodic cues, so it should be done conservatively."
+  },
+  {
+   "question": "When you fine-tuned Whisper small, how did you decide which layers to train and how to set the learning rate?",
+   "answer_summary": "The candidate describes a general fine-tuning strategy: start by training the last few layers of Whisper small, freeze earlier layers if overfitting or validation stalls, use a small learning rate with a decay schedule, and experiment with different rates/schedules.",
+   "verdict": "partially_correct",
+   "evidence": [
+    "I determined which layers to fine-tune by starting with the last few layers of the Whisper small model",
+    "I used a relatively small value and decayed it over time using a schedule",
+    "I also experimented with different learning rates and schedules to find the one that worked best"
+   ],
+   "explanation": "The answer is on the right track and contains no clear technical errors. However, it stays very generic: it does not specify which layers (e.g., encoder vs. decoder, how many), what 'relatively small' means numerically, whether warmup was used, or how the schedule was chosen. For a junior-level question about a specific fine-tuning experience, this is vague and lacks the concrete detail expected to demonstrate hands-on understanding.",
+   "ideal_answer": "A strong junior answer would name concrete choices: e.g., fine-tuning the last N encoder/decoder layers or the whole model, freezing earlier layers to reduce overfitting, using a learning rate around 1e-5 to 1e-4 with a warmup and cosine/linear decay, and monitoring validation loss to adjust. It would also mention how these choices were validated (e.g., comparing WER on a held-out set)."
+  },
+  {
+   "question": "Why did you choose MFCC features for your ESP32 keyword spotting project, and what impact did model shrinking have on accuracy?",
+   "answer_summary": "They chose MFCCs because they are widely used, effective for speech recognition, and computationally efficient for the resource-limited ESP32. They said model shrinking had a small impact on accuracy but was necessary to fit the model, and they still achieved 92% accuracy.",
+   "verdict": "partially_correct",
+   "evidence": [
+    "MFCCs are also relatively computationally efficient, which was important for the ESP32 microcontroller",
+    "it did have a small impact on the system's accuracy",
+    "I was still able to achieve an accuracy of 92% on the keyword spotting task"
+   ],
+   "explanation": "The MFCC rationale is broadly correct but generic: it does not explain the mel-scale/DCT motivation or why MFCCs are especially suitable for embedded keyword spotting beyond computational efficiency. The accuracy tradeoff is addressed only qualitatively as a \"small impact\" with a final 92% figure, but no baseline or measured drop is given, so the cost of shrinking is not quantified. This makes the answer on the right track but incomplete for the question asked.",
+   "ideal_answer": "A strong answer would explain that MFCCs approximate the mel-scale frequency resolution of human hearing, compress the spectral envelope into a small number of decorrelated coefficients via the DCT, and are computationally cheap enough for a microcontroller like the ESP32. It would also note that model shrinking through quantization or pruning reduces memory and compute but can lower accuracy, and should quantify the tradeoff by comparing baseline and compressed accuracy, for example 96% down to 92%, along with any change in false accepts or per-keyword performance."
+  },
+  {
+   "question": "In your podcast search project, how do sentence-transformers embeddings and FAISS work together to return relevant segments?",
+   "answer_summary": "The candidate explains that sentence-transformers produce dense semantic embeddings for each transcript segment, FAISS indexes those vectors for efficient similarity search, and a user query is matched against the index to return the most relevant segments.",
+   "verdict": "correct",
+   "evidence": [
+    "I used sentence-transformers to generate dense vector embeddings for each segment of the podcast transcripts",
+    "I then used the FAISS library to index these embeddings and enable efficient similarity searches",
+    "the system uses FAISS to quickly find the most similar embeddings in the index, which correspond to the most relevant audio segments"
+   ],
+   "explanation": "The answer correctly describes the standard two-stage pipeline: an embedding model encodes transcript segments into dense vectors, and FAISS builds an index over those vectors for fast nearest-neighbour retrieval at query time. It captures the division of labour between the two components and the semantic-search motivation, which is what is expected at junior level. It is slightly high-level (it does not mention that the query itself is embedded with the same model, or the similarity metric/index type), but nothing stated is wrong and the core mechanism is accurate.",
+   "ideal_answer": "Each transcript segment is encoded with a sentence-transformers model into a dense vector. These vectors are added to a FAISS index (e.g. a flat or IVF index using inner product / cosine similarity). At query time the user's search text is embedded with the same model, and FAISS returns the nearest vectors by similarity; the corresponding segments are ranked and returned as results."
+  },
+  {
+   "question": "Suppose your FastAPI transcription service on ECS got slow under heavy load. How would you go about finding the bottleneck?",
+   "answer_summary": "Candidate suggests monitoring CPU, memory, and request latency metrics; checking ECS cluster resource utilization; adjusting instance types/scaling; using Docker logs and CloudWatch; and optimizing configuration/code. The approach is directionally reasonable but generic and lacks specific diagnostic techniques such as profiling, tracing, load testing, or checking upstream/downstream dependencies.",
+   "verdict": "partially_correct",
+   "evidence": [
+    "I would start by monitoring the system's performance metrics, such as CPU usage, memory usage, and request latency",
+    "use tools like Docker logs and AWS CloudWatch to investigate any errors",
+    "optimize the transcription service's configuration and code to improve its performance"
+   ],
+   "explanation": "The answer covers basic monitoring, logs, and scaling, which are relevant first steps. However, it remains vague about how to actually locate the bottleneck: it does not mention profiling, distributed tracing, load testing, queue/backlog checks, FastAPI async/concurrency issues, model inference costs, or dependency bottlenecks. For a junior candidate this is a partial answer, not a fully convincing diagnostic plan.",
+   "ideal_answer": "A strong answer would start by checking CloudWatch metrics for ECS service and tasks: CPU, memory, network, request latency, error rates, and queue depth. Then look at application logs and traces to separate API overhead from model inference. Use load testing to reproduce, profile the FastAPI endpoints and transcription code, check whether blocking synchronous calls are used inside async endpoints, inspect worker concurrency and task counts, and verify downstream dependencies. Resolution might include horizontal scaling, increasing task CPU/memory, moving inference to a dedicated worker/queue, batching, caching, or optimizing the model/runtime."
+  },
+  {
+   "question": "Describe a time a machine learning model or experiment did not produce the expected results, and walk through how you troubleshot and addressed it.",
+   "answer_summary": "The candidate described a keyword spotting project where the model underperformed on accuracy. They walked through a troubleshooting sequence: verifying audio preprocessing and formatting, reviewing architecture and hyperparameters, inspecting training/validation curves for over- or underfitting, and trying more data plus augmentation. They concluded that they identified the issue and adjusted the model and data to reach the desired results, but never named the actual root cause or the fix.",
+   "verdict": "partially_correct",
+   "evidence": [
+    "the model was not achieving the expected accuracy",
+    "I checked the training and validation curves to see if the model was overfitting or underfitting",
+    "I was able to identify the issue and make adjustments to the model and data"
+   ],
+   "explanation": "The answer is well structured and lists sensible, standard debugging steps for an audio model (data checks, hyperparameters, learning curves, augmentation), which is appropriate for a junior. However, it stays generic: the candidate never states what the actual problem turned out to be, which diagnostic pointed to it, or what specific change fixed it, so the story has no concrete resolution or measurable outcome. That vagueness keeps it from being a fully convincing answer.",
+   "ideal_answer": "A strong answer picks one concrete project and names the symptom precisely, e.g. validation loss diverging while training loss fell, or keyword false-accept rate spiking on one class. It then states the hypotheses checked and how: verifying sample rates and label alignment in the audio pipeline, checking class balance and per-class metrics, plotting learning curves, and testing a small overfit-one-batch run to confirm the training loop worked. It names the root cause found (for example mislabeled clips or a preprocessing mismatch between train and inference) and the specific fix applied. Finally it gives the measured before/after result and what was learned or changed in the workflow going forward."
+  }
+ ]
+}

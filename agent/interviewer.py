@@ -6,13 +6,15 @@ How an interview runs:
      [NEXT] to move on. On [NEXT] the code asks the next planned question, exactly as
      planned. At most MAX_FOLLOWUPS follow-ups per question.
   3. The interview ends when the plan is finished, the time or answer limit is reached,
-     or the candidate wants to stop (the LLM writes [END]). It always ends with CLOSING_LINE.
+     or the candidate wants to stop. Goodbyes are spotted in code (goodbye.py); the LLM
+     writes [END] for other ways of saying it. It always ends with CLOSING_LINE.
 
 Why markers instead of tool calls: Groq's Llama often broke tool calls (failed requests,
 calls written as text and spoken aloud, silence) and preferred moving on over asking
 follow-ups. Plain-text markers parsed in code avoid all of that.
 """
 
+import asyncio
 import logging
 import os
 import re
@@ -21,6 +23,7 @@ import time
 from livekit import rtc
 from livekit.agents import Agent, get_job_context, llm
 
+from goodbye import is_only_hello, wants_to_end
 from interview import DEFAULT_PLAN, InterviewState, Plan
 
 logger = logging.getLogger("interviewer")
@@ -34,6 +37,12 @@ MAX_FOLLOWUPS = 2  # per question, then the code moves on
 # Silence played before the very first line. Audio outputs (especially Bluetooth
 # headphones) take a moment to wake up and cut off the start of the first sound.
 LEAD_IN_SILENCE_S = 0.6
+
+# On the website, wait for the browser to say it can play sound before greeting. If it
+# never does (old page, lost message), greet anyway after this long.
+READY_TIMEOUT_S = 20
+
+INTRO_REQUEST = "Hello, I'm Haya, your interviewer today. To start, please introduce yourself briefly."
 
 CLOSING_LINE = (
     "Thank you, that's the end of the interview. "
@@ -76,6 +85,7 @@ class Interviewer(Agent):
         self.plan = plan
         self.end_reason = "disconnected"  # overwritten when the interview ends normally
         self._closing = False
+        self.said_goodbye = False  # ended by the candidate's words (not the End button)
         # What the last prepared reply would change (next question, or closing). Applied only
         # once that reply is actually spoken: in voice mode LiveKit prepares replies early
         # (preemptive generation) and throws some away, which used to skip questions.
@@ -84,12 +94,31 @@ class Interviewer(Agent):
         self._user_turns_at_question = 0  # user turns when the current question was asked
         self._shut_down = False
         self._spoke_yet = False
+        # Set by main.py: runs once the interview is over, before shutdown (hands the
+        # transcript to the browser). None in text mode.
+        self.on_finished = None
+        # Set by main.py for website calls: an event the browser sets once sound plays.
+        self.candidate_ready: asyncio.Event | None = None
 
     async def on_enter(self) -> None:
         self.state.started_at = time.monotonic()
         self.session.on("conversation_item_added", lambda ev: self.commit_pending(ev.item))
+        self._greeting = asyncio.create_task(self._greet())  # keep a reference: tasks can be dropped
+
+    async def _greet(self) -> None:
+        if self.candidate_ready:
+            try:
+                await asyncio.wait_for(self.candidate_ready.wait(), READY_TIMEOUT_S)
+            except TimeoutError:
+                logger.warning("browser never said it was ready; greeting anyway")
+            self.state.started_at = time.monotonic()  # waiting doesn't use up interview time
+        if self._closing:
+            return
+        logger.info("greeting the candidate")
+        # Not interruptible: a cough or an early "hello?" must not skip the greeting.
         self.session.generate_reply(
-            instructions="Greet the candidate in one sentence and ask them to briefly introduce themselves."
+            instructions="Greet the candidate in one sentence and ask them to briefly introduce themselves.",
+            allow_interruptions=False,
         )
 
     # ---- every reply goes through here ---------------------------------------
@@ -108,11 +137,20 @@ class Interviewer(Agent):
             yield self._propose_closing("answer limit" if answers >= MAX_ANSWERS else "time limit")
             return
 
-        # 2. Follow-up limit: move on without asking the LLM.
-        # answers on this question: 1 = the main answer, each extra one answers a follow-up
-        if self.state.index >= 0 and answers - self._user_turns_at_question - 1 >= MAX_FOLLOWUPS:
-            yield self._move_on("Thanks.")
+        # 2. Goodbye: end right away, before anything could move on to another question.
+        if any(wants_to_end(t) for t in _unanswered(chat_ctx)):
+            yield self._propose_goodbye()
             return
+
+        # "Hello? Can you hear me?" is not an introduction: ask for it again.
+        if self.state.index < 0 and answers and all(is_only_hello(t) for t in _unanswered(chat_ctx)):
+            yield INTRO_REQUEST
+            return
+
+        # Follow-up limit: only moving on (or ending) is allowed now.
+        # answers on this question: 1 = the main answer, each extra one answers a follow-up
+        must_move_on = (self.state.index >= 0
+                        and answers - self._user_turns_at_question - 1 >= MAX_FOLLOWUPS)
 
         # 3. Tell the model where the interview stands (replaces a time_remaining tool).
         chat_ctx = chat_ctx.copy()
@@ -132,7 +170,7 @@ class Interviewer(Agent):
             yield self._move_on("Thanks.")
             return
 
-        yield self._decide(text)
+        yield self._decide(text, must_move_on)
 
     def _status(self) -> str:
         s = self.state
@@ -145,7 +183,7 @@ class Interviewer(Agent):
         hurry = " Little time left: prefer moving on." if s.minutes_left < 3 else ""
         return f"Interview status (not spoken): {where} {s.minutes_left:.0f} minutes left.{hurry}"
 
-    def _decide(self, raw: str) -> str:
+    def _decide(self, raw: str, must_move_on: bool = False) -> str:
         """Turn the model's raw reply into what is actually spoken."""
         markers = {m.upper() for m in re.findall(r"\[(NEXT|END)\]", raw, re.IGNORECASE)}
         # Llama sometimes still writes tool-call syntax, e.g. "<function=next_question>{}".
@@ -156,9 +194,11 @@ class Interviewer(Agent):
         text = _clean(raw)
 
         if "END" in markers:
-            return self._propose_closing("candidate ended")
+            return self._propose_goodbye()
         if self._user_turns_seen == 0:  # the greeting: nothing to move on from yet
             return text or "Hello, welcome to the interview. Could you briefly introduce yourself?"
+        if must_move_on:
+            return self._move_on("Thanks.")
         if "NEXT" in markers or self.state.index < 0:  # after the intro, always start the plan
             if len(text.split()) > 4:
                 logger.info("model wrote more than an acknowledgment before [NEXT]; dropped: %r", text[:80])
@@ -182,10 +222,26 @@ class Interviewer(Agent):
         self._pending = lambda: self._begin_closing(reason)
         return CLOSING_LINE
 
+    def _propose_goodbye(self) -> str:
+        def apply() -> None:
+            self.said_goodbye = True
+            self._begin_closing("candidate ended")
+        self._pending = apply
+        return CLOSING_LINE
+
     def _start_question(self, i: int, user_turns: int) -> None:
         self.state.index = i
         self._user_turns_at_question = user_turns
         logger.info("next_question -> %d/%d", i + 1, len(self.state.questions))
+        self._publish({"question": str(i + 1), "total": str(len(self.state.questions))})
+
+    def _publish(self, attrs: dict[str, str]) -> None:
+        """Share progress with the website (LiveKit participant attributes)."""
+        try:
+            room = get_job_context().room
+        except RuntimeError:
+            return  # text mode: no room
+        asyncio.create_task(room.local_participant.set_attributes(attrs))
 
     def commit_pending(self, item) -> None:
         """Apply what the reply that was just spoken changes. A reply enters the chat
@@ -218,11 +274,28 @@ class Interviewer(Agent):
             return
         self._closing = True
         self.end_reason = reason
+        self._publish({"ended": reason})
         logger.info(
             "ending interview: %s (question %d/%d, %.1f min)",
             reason, min(self.state.index + 1, len(self.state.questions)), len(self.state.questions),
             self.state.minutes_elapsed,
         )
+        asyncio.create_task(self._finish())
+
+    async def end_now(self, reason: str) -> None:
+        """The candidate pressed End on the website: stop talking and wrap up."""
+        if self._closing:
+            return
+        self.session.interrupt(force=True)  # even during the greeting, which speech can't interrupt
+        self._pending = None
+        self._begin_closing(reason)
+
+    async def _finish(self) -> None:
+        if self.on_finished:
+            try:
+                await asyncio.wait_for(self.on_finished(), timeout=10)
+            except Exception:
+                logger.exception("finishing hook failed")
         self._shutdown()
 
     def _shutdown(self) -> None:
@@ -243,6 +316,18 @@ _LEAKS = re.compile(
     r"Ask the candidate)\b[^.?!]*[.?!:]?",
     re.IGNORECASE | re.DOTALL,
 )
+
+
+def _unanswered(chat_ctx: llm.ChatContext) -> list[str]:
+    """What the candidate said since the interviewer last spoke. Usually one turn; more when
+    speech was split, or when they talked over a reply before it was heard."""
+    said = []
+    for m in reversed(chat_ctx.messages()):
+        if m.role == "assistant":
+            break
+        if m.role == "user" and m.text_content:
+            said.append(m.text_content)
+    return said
 
 
 def _clean(text: str) -> str:
