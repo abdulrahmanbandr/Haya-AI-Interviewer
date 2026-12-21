@@ -108,7 +108,7 @@ infra/      optional local database
 
 ## Status
 
-Works locally. Not yet deployed: invite codes and spending limits come first ([plan](m6_plan.md)).
+Works locally. Not yet deployed: invite codes and spending limits come first.
 
 ## Credits
 
