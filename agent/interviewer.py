@@ -42,6 +42,10 @@ LEAD_IN_SILENCE_S = 0.6
 # never does (old page, lost message), greet anyway after this long.
 READY_TIMEOUT_S = 20
 
+# Hang up this long after the time limit even if nobody speaks (the time check in llm_node
+# only runs when someone talks). Protects against calls left open.
+HARD_STOP_GRACE_S = 90
+
 INTRO_REQUEST = "Hello, I'm Haya, your interviewer today. To start, please introduce yourself briefly."
 
 CLOSING_LINE = (
@@ -114,6 +118,7 @@ class Interviewer(Agent):
             self.state.started_at = time.monotonic()  # waiting doesn't use up interview time
         if self._closing:
             return
+        self._hard_stop = asyncio.create_task(self._stop_when_overdue())
         logger.info("greeting the candidate")
         # Not interruptible: a cough or an early "hello?" must not skip the greeting.
         self.session.generate_reply(
@@ -289,6 +294,12 @@ class Interviewer(Agent):
         self.session.interrupt(force=True)  # even during the greeting, which speech can't interrupt
         self._pending = None
         self._begin_closing(reason)
+
+    async def _stop_when_overdue(self) -> None:
+        await asyncio.sleep(self.state.max_minutes * 60 + HARD_STOP_GRACE_S)
+        if not self._closing:
+            logger.warning("interview ran past its limit with no reply; ending it")
+            await self.end_now("time limit")
 
     async def _finish(self) -> None:
         if self.on_finished:

@@ -20,6 +20,7 @@ from livekit import rtc
 from livekit.agents import AgentSession, ConversationItemAddedEvent
 
 from goodbye import is_only_goodbye
+from signing import sign
 from interviewer import Interviewer
 
 logger = logging.getLogger("transcript")
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 SAVE_TRANSCRIPTS = os.getenv("SAVE_TRANSCRIPTS", "").lower() in ("1", "true", "yes")
 TRANSCRIPT_TOPIC = "haya.transcript"  # the website listens on this text-stream topic
+TRANSCRIPT_PASS_TTL_S = 24 * 3600  # the browser must ask for the report within a day
 
 
 @dataclass
@@ -101,8 +103,10 @@ class TranscriptRecorder:
         if not candidates:
             logger.info("no candidate in the room; transcript not delivered")
             return
+        # Signed, so the API grades only real interviews (backend/app/api.py, /api/report).
+        signed = sign("transcript", {"room": room.name, "transcript": self.payload()}, TRANSCRIPT_PASS_TTL_S)
         await room.local_participant.send_text(
-            json.dumps(self.payload()), topic=TRANSCRIPT_TOPIC,
+            json.dumps(signed), topic=TRANSCRIPT_TOPIC,
             destination_identities=candidates, compress=False,
         )
         logger.info("transcript delivered to the browser (%d turns)", len(self.turns))

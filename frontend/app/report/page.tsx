@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DownloadIcon, ReportBody, ReportFrame } from "@/components/ReportView";
-import { createReport, reportPdf, type Report } from "@/lib/api";
+import { reportPdf, transcriptOf, type Report } from "@/lib/api";
 import { setFluidMode } from "@/lib/fluidStore";
-import { session } from "@/lib/session";
+import { gradeOnce, session } from "@/lib/session";
 
 type View = { kind: "grading" } | { kind: "error"; message: string } | { kind: "ready"; report: Report };
 
@@ -20,14 +20,12 @@ export default function ReportPage() {
     let stop = false;
     // What to show: a report graded earlier in this tab, a new grading, or why there's none.
     const load = async (): Promise<View> => {
-      if (session.report) return { kind: "ready", report: session.report };
-      const t = session.transcript;
+      const t = session.transcript && transcriptOf(session.transcript);
       if (!t) return { kind: "error", message: "There is no report here. Haya keeps nothing, so a refresh clears it — start a new interview." };
       if (!t.turns.some((x) => x.speaker === "candidate"))
         return { kind: "error", message: "No answers were recorded in this interview, so there is nothing to grade." };
       try {
-        session.report = await createReport(t);
-        return { kind: "ready", report: session.report };
+        return { kind: "ready", report: await gradeOnce() };
       } catch (e) {
         return { kind: "error", message: e instanceof Error ? e.message : "Grading failed." };
       }

@@ -108,7 +108,7 @@ infra/      optional local database
 
 ## Status
 
-Works locally. Not yet deployed: invite codes and spending limits come first.
+Deployment steps are in [DEPLOY.md](DEPLOY.md). Online, it offers a limited number of free interviews (one per person), and every request is signed so the API can only be used through the website.
 
 ## Credits
 

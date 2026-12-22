@@ -24,11 +24,13 @@ from livekit.agents import (
     AgentSession,
     APIConnectOptions,
     JobContext,
+    JobProcess,
     SessionConnectOptions,
     TurnHandlingOptions,
     cli,
     inference,
 )
+from livekit.agents.worker import ServerEnvOption
 from livekit.plugins import fishaudio, silero
 
 from interview import DEFAULT_PLAN, load_plan, plan_from_metadata
@@ -38,7 +40,17 @@ from transcript import TranscriptRecorder
 
 logger = logging.getLogger("main")
 
-server = AgentServer()
+
+
+def prewarm(proc: JobProcess) -> None:
+    """Runs once per worker process, before any call: load the voice-activity model here so
+    a call doesn't wait for it."""
+    proc.userdata["vad"] = silero.VAD.load()
+
+
+# One spare process is plenty for 2 calls at a time (the production default keeps 8 warm,
+# which needs far more memory than a small deployment has).
+server = AgentServer(setup_fnc=prewarm, num_idle_processes=ServerEnvOption(dev_default=0, prod_default=1))
 
 WEB_ROOM_PREFIX = "haya-"
 
@@ -60,7 +72,7 @@ async def entrypoint(ctx: JobContext) -> None:
         stt=fishaudio.STT(model="transcribe-stream-2", keyterms=plan.keyterms or settings.DEFAULT_KEYTERMS),
         llm=settings.build_llm(),
         tts=fishaudio.TTS(latency_mode="balanced"),
-        vad=silero.VAD.load(),
+        vad=ctx.proc.userdata["vad"],
         turn_handling=TurnHandlingOptions(
             turn_detection=inference.TurnDetector(),
             preemptive_generation={"enabled": True},

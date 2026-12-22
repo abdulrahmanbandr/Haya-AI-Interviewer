@@ -81,7 +81,12 @@ def to_markdown(r: Report) -> str:
 
 # ---- PDF ------------------------------------------------------------------------------
 
-_FONT_DIR = Path("/System/Library/Fonts/Supplemental")  # macOS; elsewhere falls back to Helvetica
+# Unicode fonts (regular, bold), first one found wins: Arial on macOS, DejaVu on Linux servers
+# (installed in backend/Dockerfile). Without either, Helvetica with plain-ASCII punctuation.
+_FONTS = [
+    (Path("/System/Library/Fonts/Supplemental/Arial.ttf"), Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf")),
+    (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
+]
 
 
 class _PDF(FPDF):
@@ -89,10 +94,11 @@ class _PDF(FPDF):
         super().__init__(format="A4")
         self.set_margins(18, 18, 18)
         self.set_auto_page_break(True, margin=18)
-        if (_FONT_DIR / "Arial.ttf").exists():
-            self.add_font("Body", "", str(_FONT_DIR / "Arial.ttf"))
-            self.add_font("Body", "B", str(_FONT_DIR / "Arial Bold.ttf"))
-            self.add_font("Body", "I", str(_FONT_DIR / "Arial.ttf"))
+        font = next(((r, b) for r, b in _FONTS if r.exists() and b.exists()), None)
+        if font:
+            self.add_font("Body", "", str(font[0]))
+            self.add_font("Body", "B", str(font[1]))
+            self.add_font("Body", "I", str(font[0]))
             self.unicode = True
         else:
             self.unicode = False

@@ -26,3 +26,4 @@ data/
 .claude/
 firstplan.md
 m6_plan.md
+*.secrets

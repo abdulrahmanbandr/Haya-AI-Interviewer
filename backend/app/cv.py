@@ -17,6 +17,19 @@ class CVError(ValueError):
 
 def extract_text(path: str | Path) -> str:
     path = Path(path)
+    try:
+        text = _read(path)
+    except CVError:
+        raise
+    except Exception as e:  # damaged or fake files: pypdf and python-docx raise many kinds
+        raise CVError("this file couldn't be read: it may be damaged, password-protected or not really a PDF/Word file") from e
+    text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
+    if len(text) < 200:
+        raise CVError("almost no text found: the file may be a scanned image, which isn't supported yet")
+    return text[:MAX_CV_CHARS]
+
+
+def _read(path: Path) -> str:
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         reader = PdfReader(path)
@@ -32,11 +45,7 @@ def extract_text(path: str | Path) -> str:
         text = path.read_text(errors="replace")
     else:
         raise CVError(f"unsupported file type {suffix!r}: use PDF or DOCX")
-
-    text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
-    if len(text) < 200:
-        raise CVError("almost no text found: the file may be a scanned image, which isn't supported yet")
-    return text[:MAX_CV_CHARS]
+    return text
 
 
 SYSTEM = """\

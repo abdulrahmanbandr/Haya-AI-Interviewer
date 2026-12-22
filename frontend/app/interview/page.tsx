@@ -9,7 +9,7 @@ import {
 } from "livekit-client";
 import Brand from "@/components/Brand";
 import { Reveal } from "@/components/Reveal";
-import { createSession, type Plan, type Transcript } from "@/lib/api";
+import { ApiError, createSession, type Plan, type SignedPass } from "@/lib/api";
 import { setFluidMode, setFluidVoice } from "@/lib/fluidStore";
 import { session } from "@/lib/session";
 
@@ -46,7 +46,7 @@ export default function InterviewPage() {
   const mountedRef = useRef(false);
   const agentAudio = useRef(false);
   const readySent = useRef(false);
-  const transcriptRef = useRef<Transcript | null>(null);
+  const transcriptRef = useRef<SignedPass | null>(null);
   const gotTranscript = useRef<() => void>(() => {});
 
   // The plan lives only in this tab's memory: after a refresh there is nothing to resume.
@@ -86,7 +86,7 @@ export default function InterviewPage() {
     await Promise.race([arrived, new Promise((r) => setTimeout(r, TRANSCRIPT_WAIT_MS))]);
     room?.disconnect();
     session.transcript = transcriptRef.current ?? undefined;
-    session.report = undefined;
+    session.grading = undefined;
     if (mountedRef.current) router.push("/report");
   }, [router]);
 
@@ -144,7 +144,8 @@ export default function InterviewPage() {
       // (and headphones have switched to call mode).
       const mic = await createLocalAudioTrack();
       cleanups.current.push(() => mic.stop());
-      const { token, url } = await createSession(plan);
+      if (!session.planPass) throw new Error("no plan pass");
+      const { token, url } = await createSession(session.planPass);
 
       const isAgent = (p: Participant) => p.kind === ParticipantKind.AGENT;
       const readAgent = (p: Participant) => {
@@ -195,6 +196,7 @@ export default function InterviewPage() {
       const denied = e instanceof Error && /permission|denied|NotAllowed/i.test(e.message + e.name);
       setError(denied
         ? "Haya needs your microphone. Allow it in your browser and try again."
+        : e instanceof ApiError ? e.message // e.g. "already had your free interview", "busy"
         : "Couldn't start the interview. Check your connection and try again.");
       setPhase("error");
       room.removeAllListeners(); // a failed start is not a finished interview

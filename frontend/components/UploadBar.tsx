@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createPlan, type Level } from "@/lib/api";
+import { createPlan, getStatus, type Level } from "@/lib/api";
 import { startNew } from "@/lib/session";
 
 const LEVELS: { value: Level; label: string }[] = [
@@ -27,6 +27,20 @@ export default function UploadBar() {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
+  // Free interviews left. Asking also wakes the API, which sleeps when nobody uses it.
+  const [free, setFree] = useState<{ left: number; total: number } | null>(null);
+  const [waking, setWaking] = useState(false);
+
+  useEffect(() => {
+    let stop = false;
+    const slow = setTimeout(() => !stop && setWaking(true), 2500);
+    const ask = (tries: number): Promise<void> => getStatus()
+      .then((s) => { if (!stop) setFree({ left: s.free_left, total: s.free_total }); })
+      .catch(() => { if (tries > 0 && !stop) return new Promise((r) => setTimeout(r, 5000)).then(() => ask(tries - 1)); })
+      .finally(() => { clearTimeout(slow); if (!stop) setWaking(false); });
+    ask(12);
+    return () => { stop = true; clearTimeout(slow); };
+  }, []);
 
   useEffect(() => {
     if (!busy) return;
@@ -49,7 +63,8 @@ export default function UploadBar() {
     if (!file) { setError("Choose your CV first."); return; }
     setError(""); setBusy(true); setStep(0);
     try {
-      startNew(await createPlan(file, level, jd));
+      const { plan, pass } = await createPlan(file, level, jd);
+      startNew(plan, pass);
       router.push("/interview");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
@@ -68,8 +83,22 @@ export default function UploadBar() {
     );
   }
 
+  if (free && free.left <= 0) {
+    return (
+      <div className="panel glass busy" id="start">
+        <span className="step">All free interviews have been used.</span>
+        <span className="hint">Thank you for your interest in Haya. More may open soon.</span>
+        <style>{styles}</style>
+      </div>
+    );
+  }
+
   return (
     <form className="panel glass" onSubmit={submit} id="start" noValidate>
+      <p className="free" aria-live="polite">
+        {free ? <><span className="free-dot" />{free.left} of {free.total} free interviews left</>
+          : waking ? "Waking Haya up… this can take a minute" : "\u00a0"}
+      </p>
       {/* 1. CV */}
       <div className="field">
         <span className="label" id="cv-label">Your CV</span>
@@ -175,6 +204,9 @@ const styles = `
   .jd:focus { border-color: rgba(255,255,255,0.4); }
   .jd::placeholder { color: var(--body-muted); }
 
+  .free { display: flex; align-items: center; gap: 0.5rem; margin: -0.25rem 0 -0.35rem; min-height: 1.2em;
+          font-size: 0.8rem; color: var(--body-muted); }
+  .free-dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
   .go { width: 100%; height: 3rem; margin-top: 0.25rem; }
   .error { font-size: 0.85rem; color: #ff9fe5; margin-top: -0.25rem; }
 
