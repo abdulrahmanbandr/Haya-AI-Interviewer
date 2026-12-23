@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 Level = Literal["0-1", "1-3", "3-5", "5+"]
+Language = Literal["en", "ar"]  # ar = Saudi dialect
 
 QuestionKind = Literal[
     "project_walkthrough",  # "walk me through X"
@@ -58,7 +59,7 @@ class CandidateProfile(BaseModel):
 
 
 class PlannedQuestion(BaseModel):
-    text: str = Field(description="The question as the interviewer would ask it. One question, spoken English.")
+    text: str = Field(description="The question as the interviewer would ask it. One question, ready to be spoken aloud.")
     topic: str = Field(description="Short label, e.g. 'overfitting' or 'Whisper deployment project'.")
     kind: QuestionKind
     based_on: str = Field(description="What in the CV or job description this question comes from.")

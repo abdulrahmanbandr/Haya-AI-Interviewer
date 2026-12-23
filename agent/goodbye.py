@@ -7,6 +7,8 @@ Two checks on what the candidate said:
 
 import re
 
+import goodbye_ar
+
 _FILLER = (r"(?:ok|okay|so|well|um|uh|alright|all right|right|yeah|yes|no|and|then|now|for now|please|sorry|hi|hey|haya|"
            r"everyone|sir|thanks|thank you|thank you so much|thank you very much|thanks a lot|"
            r"for your time|for the interview|have a (?:nice|good|great) (?:day|one|night|evening))")
@@ -34,6 +36,8 @@ def _norm(text: str) -> str:
 
 
 def is_only_goodbye(text: str) -> bool:
+    if goodbye_ar.has_arabic(text):
+        return goodbye_ar.is_only_goodbye(text)
     return bool(_ONLY.fullmatch(_norm(text)))
 
 
@@ -44,10 +48,14 @@ _HELLO = re.compile(r"(?:(?:hello|hi|hey|haya|there|ok|okay|yes|yeah|um|uh|so|re
 
 def is_only_hello(text: str) -> bool:
     """"Hello? Can you hear me?": the candidate is checking the call, not introducing themselves."""
+    if goodbye_ar.has_arabic(text):
+        return goodbye_ar.is_only_hello(text)
     return bool(_HELLO.fullmatch(_norm(text)))
 
 
 def wants_to_end(text: str) -> bool:
+    if goodbye_ar.has_arabic(text):
+        return goodbye_ar.wants_to_end(text)
     t = _norm(text)
     if _ONLY.fullmatch(t):
         return True

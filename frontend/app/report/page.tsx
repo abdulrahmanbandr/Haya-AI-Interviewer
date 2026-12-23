@@ -3,15 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DownloadIcon, ReportBody, ReportFrame } from "@/components/ReportView";
-import { reportPdf, transcriptOf, type Report } from "@/lib/api";
+import { reportPdf, transcriptOf, type Language, type Report } from "@/lib/api";
 import { setFluidMode } from "@/lib/fluidStore";
+import { REPORT_TEXT } from "@/lib/reportText";
 import { gradeOnce, session } from "@/lib/session";
 
-type View = { kind: "grading" } | { kind: "error"; message: string } | { kind: "ready"; report: Report };
+type View = { kind: "grading"; language: Language } | { kind: "error"; message: string } | { kind: "ready"; report: Report };
 
 /** The report for the interview just finished. It exists only in this tab's memory. */
 export default function ReportPage() {
-  const [view, setView] = useState<View>({ kind: "grading" });
+  const [view, setView] = useState<View>({ kind: "grading", language: "en" });
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
@@ -24,6 +25,7 @@ export default function ReportPage() {
       if (!t) return { kind: "error", message: "There is no report here. Haya keeps nothing, so a refresh clears it — start a new interview." };
       if (!t.turns.some((x) => x.speaker === "candidate"))
         return { kind: "error", message: "No answers were recorded in this interview, so there is nothing to grade." };
+      if (!stop && t.language === "ar") setView({ kind: "grading", language: "ar" });
       try {
         return { kind: "ready", report: await gradeOnce() };
       } catch (e) {
@@ -57,19 +59,21 @@ export default function ReportPage() {
     }
   }
 
+  const language = view.kind === "ready" ? view.report.interview.language ?? "en" : view.kind === "grading" ? view.language : "en";
+  const text = REPORT_TEXT[language];
   const button = view.kind === "ready" && (
-    <button className="pill" onClick={download} disabled={downloading}>
-      <DownloadIcon />{downloading ? "Preparing PDF…" : "Download PDF"}
+    <button className="pill" lang={language} onClick={download} disabled={downloading}>
+      <DownloadIcon />{downloading ? text.preparing : text.download}
     </button>
   );
 
   return (
     <ReportFrame download={button} smooth={view.kind === "ready"}>
       {view.kind === "grading" && (
-        <div className="state">
+        <div className="state" lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
           <div className="pulse" aria-hidden="true" />
-          <p className="state-title" aria-live="polite">Grading your answers…</p>
-          <p className="state-sub">This takes about 20 seconds.</p>
+          <p className="state-title" aria-live="polite">{text.grading}</p>
+          <p className="state-sub">{text.gradingTime}</p>
         </div>
       )}
       {view.kind === "error" && (

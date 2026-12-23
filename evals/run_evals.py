@@ -25,7 +25,8 @@ def case_transcript(meta: dict, case: dict) -> Transcript:
     turns = [{"speaker": "interviewer", "text": case["question"], "question_idx": 1}]
     turns += [{"speaker": s, "text": text, "question_idx": 1} for s, text in case["turns"]]
     return Transcript(id="eval", role_title=meta["role_title"], level=meta["level"], questions=[case["question"]],
-                      questions_asked=1, end_reason="plan finished", started_at="", turns=turns)
+                      questions_asked=1, end_reason="plan finished", started_at="", turns=turns,
+                      language=meta.get("language", "en"))
 
 
 def main() -> None:

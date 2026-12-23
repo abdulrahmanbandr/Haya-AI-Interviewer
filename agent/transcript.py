@@ -73,7 +73,8 @@ class TranscriptRecorder:
         self._untag_goodbye()
         h = self._header()
         return {
-            "role_title": h["role_title"], "level": h["level"], "questions": h["questions"],
+            "role_title": h["role_title"], "level": h["level"], "language": h["language"],
+            "questions": h["questions"],
             "questions_asked": h["questions_asked"], "end_reason": h["end_reason"],
             "started_at": h["started_at"].isoformat(),
             "turns": [{"speaker": t.speaker, "text": t.text, "question_idx": t.question_idx} for t in self.turns],
@@ -137,6 +138,7 @@ class TranscriptRecorder:
             "ended_at": datetime.now(timezone.utc),
             "role_title": self.agent.plan.role_title,
             "level": self.agent.plan.level,
+            "language": self.agent.plan.language,
             "questions": s.questions,
             "questions_asked": self._questions_asked(),
             "end_reason": self.agent.end_reason,

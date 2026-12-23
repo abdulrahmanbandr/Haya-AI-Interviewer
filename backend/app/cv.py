@@ -1,5 +1,7 @@
 """CV text extraction (PDF, DOCX, TXT) and LLM parsing into a CandidateProfile."""
 
+import re
+import unicodedata
 from pathlib import Path
 
 from docx import Document
@@ -23,10 +25,22 @@ def extract_text(path: str | Path) -> str:
         raise
     except Exception as e:  # damaged or fake files: pypdf and python-docx raise many kinds
         raise CVError("this file couldn't be read: it may be damaged, password-protected or not really a PDF/Word file") from e
-    text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
+    text = "\n".join(line.strip() for line in _fix_arabic(text).splitlines() if line.strip())
     if len(text) < 200:
         raise CVError("almost no text found: the file may be a scanned image, which isn't supported yet")
     return text[:MAX_CV_CHARS]
+
+
+_ARABIC = re.compile(r"[\u0621-\u064A]")
+_ARABIC_SHAPES = re.compile(r"[\uFB50-\uFDFF\uFE70-\uFEFC]+")
+
+
+def _fix_arabic(text: str) -> str:
+    """PDFs often store Arabic as letter shapes (ﻣﮭﻧدﺳﺔ); turn them back into normal letters."""
+    text = _ARABIC_SHAPES.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
+    if _ARABIC.search(text):
+        text = text.translate(str.maketrans({"ھ": "ه", "ی": "ي", "ک": "ك"}))
+    return text
 
 
 def _read(path: Path) -> str:
@@ -64,5 +78,17 @@ Rules:
 """
 
 
+# Added only for CVs with Arabic in them.
+ARABIC_NOTE = """
+This CV contains Arabic.
+- Write the profile in English. For project and company names, add the Arabic name in parentheses.
+- Text taken from Arabic PDFs is often scrambled: the parts of a line may be in reverse order, with
+  numbers, English words and punctuation in the wrong place, and a line may break inside a word.
+  Read each line both ways and use the order that makes sense, e.g. "0.84 إلى0.71 منF1 ورفع" means
+  "raised F1 from 0.71 to 0.84". If a number's meaning stays unclear, leave the number out.
+"""
+
+
 def parse_profile(cv_text: str) -> CandidateProfile:
-    return structured(SYSTEM, f"<cv>\n{cv_text}\n</cv>", CandidateProfile)
+    system = SYSTEM + (ARABIC_NOTE if _ARABIC.search(cv_text) else "")
+    return structured(system, f"<cv>\n{cv_text}\n</cv>", CandidateProfile, think=False)

@@ -16,6 +16,17 @@ from livekit.plugins import openai  # noqa: E402
 LLM_MODEL = os.getenv("LLM_MODEL") or "meta-llama/llama-3.3-70b-instruct"
 LLM_PROVIDERS = (os.getenv("LLM_PROVIDERS") or "groq").split(",")
 
+# Arabic interviewer (Dev, picked 2026-12-23): Llama wrote a follow-up and [NEXT] together and made
+# grammar mistakes; Qwen4 35B got every test case right and costs about 11x less.
+ARABIC_LLM_MODEL = "qwen/qwen4-35b-a3b"
+ARABIC_LLM_PROVIDERS = ["coreweave"]
+
+# Fish voices. None = the plugin's default (Sarah, English only).
+VOICES = {"en": None, "ar": "05bf47f4aad948e1a7167a56e1d21c22"}  # ar: "حنان" (Hanan)
+
+# Language of the generic plan when running locally: "en" or "ar". Website plans carry their own.
+INTERVIEW_LANGUAGE = os.getenv("INTERVIEW_LANGUAGE") or "en"
+
 # Plan file from the backend planner (backend/plan_cli.py). Empty = generic junior plan.
 INTERVIEW_PLAN = os.getenv("INTERVIEW_PLAN") or None
 
@@ -26,7 +37,14 @@ DEFAULT_KEYTERMS = [
 ]
 
 
-def build_llm() -> openai.LLM:
+def build_llm(language: str = "en") -> openai.LLM:
+    if language == "ar":
+        return openai.LLM.with_openrouter(
+            model=ARABIC_LLM_MODEL,
+            provider={"order": ARABIC_LLM_PROVIDERS, "allow_fallbacks": False, "data_collection": "deny"},
+            reasoning_effort="none",  # thinking first would leave the candidate in silence
+            temperature=0.5,
+        )
     return openai.LLM.with_openrouter(
         model=LLM_MODEL,
         provider={

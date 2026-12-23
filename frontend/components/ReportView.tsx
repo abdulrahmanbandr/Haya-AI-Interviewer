@@ -5,16 +5,13 @@ import Link from "next/link";
 import Lenis from "lenis";
 import Brand from "@/components/Brand";
 import { Reveal, Words } from "@/components/Reveal";
-import type { Evaluation, Report, Verdict } from "@/lib/api";
+import type { Evaluation, Language, Report, Verdict } from "@/lib/api";
+import { REPORT_TEXT } from "@/lib/reportText";
 
-const VERDICT: Record<Verdict, { label: string; color: string }> = {
-  correct: { label: "Correct", color: "var(--cyan)" },
-  partially_correct: { label: "Partially correct", color: "var(--violet)" },
-  incorrect: { label: "Incorrect", color: "var(--magenta)" },
-  not_answered: { label: "Not answered", color: "var(--grey)" },
+const COLOR: Record<Verdict, string> = {
+  correct: "var(--cyan)", partially_correct: "var(--violet)", incorrect: "var(--magenta)", not_answered: "var(--grey)",
 };
 const ORDER: Verdict[] = ["correct", "partially_correct", "incorrect", "not_answered"];
-const LEVELS: Record<string, string> = { "0-1": "Junior (0–1 yrs)", "1-3": "1–3 yrs", "3-5": "3–5 yrs", "5+": "Senior (5+ yrs)" };
 
 /** Page frame for the report screens: nav with the download button, and smooth scrolling. */
 export function ReportFrame({ download, children, smooth }: { download?: ReactNode; children: ReactNode; smooth: boolean }) {
@@ -62,33 +59,35 @@ export function DownloadIcon() {
 
 export function ReportBody({ report, sample, download }: { report: Report; sample: boolean; download: ReactNode }) {
   const { interview: iv, overall, evaluations } = report;
+  const language = iv.language ?? "en";
+  const text = REPORT_TEXT[language];
   const counts = ORDER.map((v) => ({ v, n: evaluations.filter((e) => e.verdict === v).length })).filter((c) => c.n);
   const date = new Date(iv.started_at);
-  const when = isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const when = isNaN(date.getTime()) ? "" : date.toLocaleDateString(text.locale, { day: "numeric", month: "short", year: "numeric" });
 
   return (
-    <div className="body">
+    <div className="body" lang={language} dir={language === "ar" ? "rtl" : "ltr"}>
       <section className="top">
         <Reveal as="p" delay={150} className="badge glass">
-          {sample ? "Sample report · fictional candidate" : "Only in this tab · download the PDF to keep it"}
+          {sample ? text.sample : text.onlyHere}
         </Reveal>
         <Reveal as="p" delay={200} className="eyebrow">
-          {iv.role_title}{iv.level ? ` · ${LEVELS[iv.level] ?? iv.level}` : ""}{when ? ` · ${when}` : ""}
+          <bdi>{iv.role_title}</bdi>{iv.level ? ` · ${text.levels[iv.level] ?? iv.level}` : ""}{when ? ` · ${when}` : ""}
         </Reveal>
-        <Words as="h1" className="headline" text="Your interview report" delay={300} stagger={85} duration={720} rise={26} />
+        <Words as="h1" className="headline" text={text.title} delay={300} stagger={85} duration={720} rise={26} />
 
         <Reveal delay={700} className="score">
-          <div className="bar" role="img" aria-label={counts.map((c) => `${c.n} ${VERDICT[c.v].label.toLowerCase()}`).join(", ")}>
+          <div className="bar" role="img" aria-label={counts.map((c) => `${c.n} ${text.verdicts[c.v].toLowerCase()}`).join(", ")}>
             {counts.map((c, i) => (
-              <span key={c.v} className="seg" style={{ background: VERDICT[c.v].color, flexGrow: c.n, animationDelay: `${900 + i * 150}ms` }} />
+              <span key={c.v} className="seg" style={{ background: COLOR[c.v], flexGrow: c.n, animationDelay: `${900 + i * 150}ms` }} />
             ))}
           </div>
           <ul className="legend">
             {counts.map((c) => (
-              <li key={c.v}><span className="dot" style={{ background: VERDICT[c.v].color }} />{c.n} {VERDICT[c.v].label.toLowerCase()}</li>
+              <li key={c.v}><span className="dot" style={{ background: COLOR[c.v] }} />{c.n} {text.verdicts[c.v].toLowerCase()}</li>
             ))}
           </ul>
-          <p className="answered">{iv.questions_answered} of {iv.questions_total} questions answered</p>
+          <p className="answered">{text.answered(iv.questions_answered, iv.questions_total)}</p>
         </Reveal>
 
         <Reveal delay={900} as="p" className="summary">{overall.summary}</Reveal>
@@ -96,27 +95,27 @@ export function ReportBody({ report, sample, download }: { report: Report; sampl
 
       <section className="two">
         <InView className="panel glass">
-          <h2><span className="dot" style={{ background: "var(--cyan)" }} />Strengths</h2>
+          <h2><span className="dot" style={{ background: "var(--cyan)" }} />{text.strengths}</h2>
           <ul>{overall.strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
         </InView>
         <InView className="panel glass" delay={120}>
-          <h2><span className="dot" style={{ background: "var(--magenta)" }} />Areas to improve</h2>
+          <h2><span className="dot" style={{ background: "var(--magenta)" }} />{text.improve}</h2>
           <ul>{overall.weak_areas.map((s, i) => <li key={i}>{s}</li>)}</ul>
         </InView>
       </section>
       <InView className="panel glass wide">
-        <h2><span className="dot" style={{ background: "var(--violet)" }} />How you structured your answers</h2>
+        <h2><span className="dot" style={{ background: "var(--violet)" }} />{text.structure}</h2>
         <p>{overall.structure_feedback}</p>
       </InView>
 
-      <h2 className="section-title">Question by question</h2>
-      <ol className="qs">{evaluations.map((e, i) => <QuestionCard key={i} e={e} n={i + 1} />)}</ol>
+      <h2 className="section-title">{text.byQuestion}</h2>
+      <ol className="qs">{evaluations.map((e, i) => <QuestionCard key={i} e={e} n={i + 1} language={language} />)}</ol>
 
       <div className="again">
         {download}
-        <Link className="pill" href="/#start">Practice again</Link>
+        <Link className="pill" href="/#start">{text.again}</Link>
       </div>
-      <p className="note">The transcript was made by speech recognition, so small wording errors in quotes are expected.</p>
+      <p className="note">{text.note}</p>
 
       <style>{`
         .body { max-width: 52rem; margin: 0 auto; }
@@ -126,6 +125,11 @@ export function ReportBody({ report, sample, download }: { report: Report; sampl
         .score { width: 100%; max-width: 34rem; margin-top: 0.75rem; }
         .bar { display: flex; gap: 4px; height: 0.7rem; border-radius: 9999px; overflow: hidden; }
         .seg { flex-basis: 0; border-radius: 9999px; transform-origin: left; transform: scaleX(0); animation: grow 900ms var(--ease-entrance) forwards; }
+        [dir="rtl"] .seg { transform-origin: right; }
+        /* Spacing between letters breaks joined Arabic writing. */
+        .body:lang(ar) :is(.headline, .section-title, .label) { letter-spacing: 0; }
+        .body:lang(ar) .headline { line-height: 1.35; }
+        .body:lang(ar) blockquote { font-style: normal; }
         @keyframes grow { to { transform: scaleX(1); } }
         .legend { list-style: none; padding: 0; margin-top: 0.9rem; display: flex; flex-wrap: wrap; justify-content: center;
                   gap: 0.5rem 1.25rem; font-size: 0.88rem; color: var(--body-muted); }
@@ -137,7 +141,7 @@ export function ReportBody({ report, sample, download }: { report: Report; sampl
         .panel { border-radius: 1.5rem; padding: 1.5rem; background: rgba(8, 10, 22, 0.62); }
         .panel.wide { margin-top: 1rem; }
         .panel h2 { display: flex; align-items: center; gap: 0.55rem; font-size: 1.05rem; font-weight: 500; }
-        .panel ul { margin-top: 0.85rem; padding-left: 1.1rem; display: grid; gap: 0.6rem; color: var(--body-muted); line-height: 1.55; }
+        .panel ul { margin-top: 0.85rem; padding-inline-start: 1.1rem; display: grid; gap: 0.6rem; color: var(--body-muted); line-height: 1.55; }
         .panel p { margin-top: 0.85rem; color: var(--body-muted); line-height: 1.6; }
         .section-title { margin: 3.5rem 0 1.25rem; font-size: 1.6rem; font-weight: 500; letter-spacing: -0.02em; text-align: center; }
         .qs { list-style: none; padding: 0; display: grid; gap: 1rem; }
@@ -149,28 +153,29 @@ export function ReportBody({ report, sample, download }: { report: Report; sampl
   );
 }
 
-function QuestionCard({ e, n }: { e: Evaluation; n: number }) {
-  const v = VERDICT[e.verdict];
+function QuestionCard({ e, n, language }: { e: Evaluation; n: number; language: Language }) {
+  const text = REPORT_TEXT[language];
+  const color = COLOR[e.verdict];
   return (
     <InView as="li" className="q glass">
       <div className="q-head">
         <span className="q-n">{n}</span>
         <h3>{e.question}</h3>
       </div>
-      <span className="verdict" style={{ color: v.color, borderColor: v.color }}>{v.label}</span>
-      <p className="label">Your answer</p>
+      <span className="verdict" style={{ color, borderColor: color }}>{text.verdicts[e.verdict]}</span>
+      <p className="label">{text.yourAnswer}</p>
       <p className="text">{e.answer_summary}</p>
       {e.evidence.length > 0 && (
         <>
-          <p className="label">What you said</p>
-          {e.evidence.map((q, i) => <blockquote key={i}>“{q}”</blockquote>)}
+          <p className="label">{text.youSaid}</p>
+          {e.evidence.map((q, i) => <blockquote key={i}>{language === "ar" ? `«${q}»` : `“${q}”`}</blockquote>)}
         </>
       )}
-      <p className="label">Why</p>
+      <p className="label">{text.why}</p>
       <p className="text">{e.explanation}</p>
       {e.ideal_answer && (
         <details>
-          <summary>What a strong answer covers</summary>
+          <summary>{text.strong}</summary>
           <p className="text">{e.ideal_answer}</p>
         </details>
       )}
@@ -184,7 +189,7 @@ function QuestionCard({ e, n }: { e: Evaluation; n: number }) {
                    padding: 0.25rem 0.75rem; background: rgba(4,5,12,0.35); }
         .label { margin-top: 1.1rem; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--body-muted); }
         .text { margin-top: 0.35rem; line-height: 1.6; color: var(--heading); }
-        blockquote { margin-top: 0.5rem; padding-left: 0.9rem; border-left: 2px solid; line-height: 1.55; font-style: italic;
+        blockquote { margin-top: 0.5rem; padding-inline-start: 0.9rem; border: 0 solid; border-inline-start-width: 2px; line-height: 1.55; font-style: italic;
                      color: #dfe3ee; border-image: linear-gradient(var(--cyan), var(--magenta)) 1; }
         details { margin-top: 1.1rem; width: 100%; }
         summary { cursor: pointer; font-size: 0.9rem; color: var(--body-muted); list-style: none; }

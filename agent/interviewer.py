@@ -4,10 +4,10 @@ How an interview runs:
   1. Greeting asks the candidate to introduce themselves.
   2. After each answer the LLM either writes one short follow-up question, or writes
      [NEXT] to move on. On [NEXT] the code asks the next planned question, exactly as
-     planned. At most MAX_FOLLOWUPS follow-ups per question.
+     planned. Follow-ups per question are limited (language.py).
   3. The interview ends when the plan is finished, the time or answer limit is reached,
      or the candidate wants to stop. Goodbyes are spotted in code (goodbye.py); the LLM
-     writes [END] for other ways of saying it. It always ends with CLOSING_LINE.
+     writes [END] for other ways of saying it. It always ends with the closing line (language.py).
 
 Why markers instead of tool calls: Groq's Llama often broke tool calls (failed requests,
 calls written as text and spoken aloud, silence) and preferred moving on over asking
@@ -25,6 +25,7 @@ from livekit.agents import Agent, get_job_context, llm
 
 from goodbye import is_only_hello, wants_to_end
 from interview import DEFAULT_PLAN, InterviewState, Plan
+from language import LINES
 
 logger = logging.getLogger("interviewer")
 
@@ -32,7 +33,7 @@ logger = logging.getLogger("interviewer")
 # An "answer" is any finished user turn, so the intro and follow-up answers count too.
 MAX_MINUTES = float(os.getenv("INTERVIEW_MAX_MINUTES") or 20)
 MAX_ANSWERS = int(os.getenv("INTERVIEW_MAX_ANSWERS") or 30)
-MAX_FOLLOWUPS = 2  # per question, then the code moves on
+MAX_STOP_WORDS = 15  # longer than this is an answer, not a request to stop (see _decide)
 
 # Silence played before the very first line. Audio outputs (especially Bluetooth
 # headphones) take a moment to wake up and cut off the start of the first sound.
@@ -46,28 +47,21 @@ READY_TIMEOUT_S = 20
 # only runs when someone talks). Protects against calls left open.
 HARD_STOP_GRACE_S = 90
 
-INTRO_REQUEST = "Hello, I'm Haya, your interviewer today. To start, please introduce yourself briefly."
-
-CLOSING_LINE = (
-    "Thank you, that's the end of the interview. "
-    "You'll get your results soon. Goodbye."
-)
-
 INSTRUCTIONS = """\
 You are a technical interviewer running a mock job interview for this role: {role_title}.
 Your words are spoken aloud by a text-to-speech voice, so:
-- Use plain spoken English. No markdown, lists, code, emojis, or symbols.
+{language_rule}
 - Keep each turn short: one or two sentences.
 
 How the interview works:
 - The main questions come from a plan and are asked for you. Never say or invent
   a main question yourself.
-- After the candidate's introduction, reply with exactly: Thanks. [NEXT]
+- After the candidate's introduction, reply with exactly: {thanks} [NEXT]
 - After each answer to a main question, reply in ONE of these two ways:
   a) A follow-up: one short question asking for a concrete example, a number, the
      "how", or the "why". Use it when the answer is vague, short, generic, unsure,
      or skips the reasoning. Weak or unsure answers should usually get a follow-up.
-  b) Moving on: a one-word acknowledgment and the marker, exactly like: Thanks. [NEXT]
+  b) Moving on: a one-word acknowledgment and the marker, exactly like: {thanks} [NEXT]
      Use it when the answer was clear and specific, or after a follow-up was answered.
 - If the candidate clearly wants to stop or says goodbye, reply with exactly: [END]
 - You only ask. Never answer your own questions or speak for the candidate.
@@ -82,7 +76,9 @@ Tone:
 
 class Interviewer(Agent):
     def __init__(self, plan: Plan = DEFAULT_PLAN) -> None:
-        super().__init__(instructions=INSTRUCTIONS.format(role_title=plan.role_title))
+        self.lines = LINES[plan.language]
+        super().__init__(instructions=INSTRUCTIONS.format(
+            role_title=plan.role_title, language_rule=self.lines.prompt_rule, thanks=self.lines.thanks))
         # .env INTERVIEW_MAX_MINUTES wins over the plan's length, so short test runs stay easy.
         minutes = MAX_MINUTES if os.getenv("INTERVIEW_MAX_MINUTES") else (plan.max_minutes or MAX_MINUTES)
         self.state = InterviewState(questions=plan.questions, max_minutes=minutes)
@@ -136,10 +132,14 @@ class Interviewer(Agent):
 
         # 1. Hard limits: say the closing line without asking the LLM.
         if self._closing:
-            yield CLOSING_LINE
+            yield self.lines.closing
             return
         if answers >= MAX_ANSWERS or self.state.minutes_left <= 0:
             yield self._propose_closing("answer limit" if answers >= MAX_ANSWERS else "time limit")
+            return
+
+        if answers == 0 and self.lines.greeting:
+            yield self.lines.greeting
             return
 
         # 2. Goodbye: end right away, before anything could move on to another question.
@@ -149,13 +149,13 @@ class Interviewer(Agent):
 
         # "Hello? Can you hear me?" is not an introduction: ask for it again.
         if self.state.index < 0 and answers and all(is_only_hello(t) for t in _unanswered(chat_ctx)):
-            yield INTRO_REQUEST
+            yield self.lines.intro_request
             return
 
         # Follow-up limit: only moving on (or ending) is allowed now.
         # answers on this question: 1 = the main answer, each extra one answers a follow-up
         must_move_on = (self.state.index >= 0
-                        and answers - self._user_turns_at_question - 1 >= MAX_FOLLOWUPS)
+                        and answers - self._user_turns_at_question - 1 >= self.lines.max_followups)
 
         # 3. Tell the model where the interview stands (replaces a time_remaining tool).
         chat_ctx = chat_ctx.copy()
@@ -172,10 +172,10 @@ class Interviewer(Agent):
                     text += chunk.delta.content
         except Exception as e:
             logger.warning("LLM failed (%s); moving on from code", type(e).__name__)
-            yield self._move_on("Thanks.")
+            yield self._move_on(self.lines.thanks)
             return
 
-        yield self._decide(text, must_move_on)
+        yield self._decide(text, must_move_on, " ".join(_unanswered(chat_ctx)))
 
     def _status(self) -> str:
         s = self.state
@@ -184,11 +184,13 @@ class Interviewer(Agent):
         else:
             followups = self._user_turns_seen - self._user_turns_at_question - 1
             where = (f"Main question {s.index + 1} of {len(s.questions)}: {s.questions[s.index]!r}. "
-                     f"Follow-ups asked so far on it: {max(0, followups)} of {MAX_FOLLOWUPS}.")
+                     f"Follow-ups asked so far on it: {max(0, followups)} of {self.lines.max_followups}.")
+            if followups > 0:
+                where += self.lines.after_followup
         hurry = " Little time left: prefer moving on." if s.minutes_left < 3 else ""
         return f"Interview status (not spoken): {where} {s.minutes_left:.0f} minutes left.{hurry}"
 
-    def _decide(self, raw: str, must_move_on: bool = False) -> str:
+    def _decide(self, raw: str, must_move_on: bool = False, said: str = "") -> str:
         """Turn the model's raw reply into what is actually spoken."""
         markers = {m.upper() for m in re.findall(r"\[(NEXT|END)\]", raw, re.IGNORECASE)}
         # Llama sometimes still writes tool-call syntax, e.g. "<function=next_question>{}".
@@ -198,19 +200,29 @@ class Interviewer(Agent):
             markers.add("END")
         text = _clean(raw)
 
+        # Qwen sometimes ended the interview itself after a normal answer. Someone who wants to
+        # stop says so briefly (clear goodbyes were already caught in code), so move on instead.
+        if "END" in markers and self.lines.guard_end and len(said.split()) > MAX_STOP_WORDS:
+            logger.info("model tried to end after a real answer; moving on instead")
+            markers = {"NEXT"}
+
         if "END" in markers:
             return self._propose_goodbye()
         if self._user_turns_seen == 0:  # the greeting: nothing to move on from yet
-            return text or "Hello, welcome to the interview. Could you briefly introduce yourself?"
+            return text or self.lines.backup_greeting
         if must_move_on:
-            return self._move_on("Thanks.")
+            return self._move_on(self.lines.thanks)
         if "NEXT" in markers or self.state.index < 0:  # after the intro, always start the plan
             if len(text.split()) > 4:
                 logger.info("model wrote more than an acknowledgment before [NEXT]; dropped: %r", text[:80])
-            return self._move_on(text if 0 < len(text.split()) <= 4 else "Thanks.")
+            return self._move_on(text if 0 < len(text.split()) <= 4 else self.lines.thanks)
+        if self.lines.acks:  # Qwen: a lone "طيب." means moving on; before a question it's just a habit
+            if len(text.split()) <= 3 and not re.search(r"[?؟]", text):
+                return self._move_on(self.lines.thanks)
+            text = re.sub(r"^(?:طيب|تمام|أوكي|اوكي)[.،,]?\s+", "", text)
         if not text:  # nothing left to say: never leave the candidate in silence
             logger.warning("empty reply from the model; moving on from code")
-            return self._move_on("Okay.")
+            return self._move_on(self.lines.okay)
         logger.info("follow-up on question %d", self.state.index + 1)
         return text
 
@@ -221,18 +233,20 @@ class Interviewer(Agent):
         if nxt >= len(self.state.questions):
             return self._propose_closing("plan finished")
         self._pending = lambda: self._start_question(nxt, turns)
+        if self.lines.acks:
+            ack = self.lines.acks[nxt % len(self.lines.acks)]
         return f"{ack} {self.state.questions[nxt]}"
 
     def _propose_closing(self, reason: str) -> str:
         self._pending = lambda: self._begin_closing(reason)
-        return CLOSING_LINE
+        return self.lines.closing
 
     def _propose_goodbye(self) -> str:
         def apply() -> None:
             self.said_goodbye = True
             self._begin_closing("candidate ended")
         self._pending = apply
-        return CLOSING_LINE
+        return self.lines.closing
 
     def _start_question(self, i: int, user_turns: int) -> None:
         self.state.index = i
@@ -323,8 +337,8 @@ class Interviewer(Agent):
 # Model output that must never be spoken: markers, tool-call text, leaked status/instructions.
 _LEAKS = re.compile(
     r"\[(NEXT|END)\]|<function=.*?(</function>|$)|</?function[^>]*>"
-    r"|[^.?!]*\b(next_question|end_call|time_remaining|Main question \d+|Interview status|"
-    r"Ask the candidate)\b[^.?!]*[.?!:]?",
+    r"|[^.?!؟]*\b(next_question|end_call|time_remaining|Main question \d+|Interview status|"
+    r"Ask the candidate)\b[^.?!؟]*[.?!؟:]?",
     re.IGNORECASE | re.DOTALL,
 )
 

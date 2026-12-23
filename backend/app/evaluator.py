@@ -40,6 +40,7 @@ class Transcript:
     end_reason: str
     started_at: str
     turns: list[dict] = field(default_factory=list)  # speaker, text, question_idx, in order
+    language: str = "en"  # "en" or "ar"
 
 
 def load_transcript(interview_id: str | None = None, path: str | Path | None = None) -> Transcript:
@@ -50,6 +51,7 @@ def load_transcript(interview_id: str | None = None, path: str | Path | None = N
             id=str(d["id"]), role_title=d["role_title"], level=d.get("level"),
             questions=d["questions"], questions_asked=d["questions_asked"],
             end_reason=d["end_reason"], started_at=str(d["started_at"]), turns=d["turns"],
+            language=d.get("language", "en"),
         )
     with psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row) as conn:
         where, args = ("WHERE id = %s", [interview_id]) if interview_id else ("", [])
@@ -101,6 +103,29 @@ Be honest, specific and encouraging, like a good mentor. Give concrete next step
 """
 
 
+# Added for Arabic interviews. The report is written Arabic, although Haya speaks Saudi dialect.
+ARABIC_WRITING = """
+Language of the report:
+- Write every text field in simple, clear written Arabic (فصحى بسيطة), short sentences. Keep technical
+  terms, tools and product names in English letters.
+- Write about the answer, not the person, so it fits a man or a woman: "الإجابة توضح..." or
+  "لم تذكر الإجابة...", never "المرشح" or "أنت".
+- Use an Arabic word when there is a common one (نموذج، بيانات، تدريب، مبتدئ), not model, data or junior.
+"""
+ARABIC_OVERALL = ARABIC_WRITING + """\
+- Call the grades صحيحة, صحيحة جزئيًا, غير صحيحة or بدون إجابة, never by their English names.
+- Give 2 to 4 strengths and 2 to 4 weak areas: only the most useful ones, one or two short sentences each.
+"""
+ARABIC_GRADING = ARABIC_WRITING + """\
+- The verdict field itself stays in English, exactly as defined above.
+The interview was in Saudi dialect mixed with English:
+- Dialect, informal wording and mixing languages are normal. Never lower a grade or comment on them.
+- Speech recognition may write English terms in Arabic letters (أوفر فتنق = overfitting,
+  دوكر = Docker) or mishear them. Read past it.
+- Evidence quotes stay exactly as in the Candidate lines, in dialect: never translate or correct them.
+"""
+
+
 def _exchange(t: Transcript, q: int) -> tuple[str, str]:
     """The text of question q's exchange, and the candidate's words alone (for quote checks)."""
     lines, said = [], []
@@ -115,7 +140,9 @@ def _exchange(t: Transcript, q: int) -> tuple[str, str]:
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s.lower())).strip()
+    s = re.sub(r"[\u064B-\u0652\u0670\u0640]", "", s.lower())  # Arabic vowel marks and stretching
+    s = s.translate(str.maketrans("أإآٱى", "ااااي"))  # letters often written in different ways
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s)).strip()
 
 
 def _bad_quotes(ev: QuestionEvaluation, said: str) -> list[str]:
@@ -126,6 +153,12 @@ def _bad_quotes(ev: QuestionEvaluation, said: str) -> list[str]:
 def grade_question(t: Transcript, q: int) -> QuestionEvaluation:
     planned = t.questions[q - 1]
     exchange, said = _exchange(t, q)
+    if not said.strip() and t.language == "ar":
+        return QuestionEvaluation(
+            question=planned, answer_summary="لا توجد إجابة.", verdict="not_answered",
+            evidence=[], explanation="انتقلت المقابلة إلى سؤال آخر أو انتهت قبل الإجابة.",
+            ideal_answer="",
+        )
     if not said.strip():
         return QuestionEvaluation(
             question=planned, answer_summary="No answer was given.", verdict="not_answered",
@@ -133,6 +166,8 @@ def grade_question(t: Transcript, q: int) -> QuestionEvaluation:
             ideal_answer="",
         )
     system = QUESTION_SYSTEM.format(role=t.role_title, level=LEVEL_NAMES.get(t.level or "", "not given"))
+    if t.language == "ar":
+        system += ARABIC_GRADING
     user = f"Planned question: {planned}\n\n<exchange>\n{exchange}\n</exchange>"
 
     ev = structured(system, user, QuestionEvaluation)
@@ -149,6 +184,8 @@ def grade_question(t: Transcript, q: int) -> QuestionEvaluation:
 
 def grade_overall(t: Transcript, evals: list[QuestionEvaluation]) -> OverallFeedback:
     system = OVERALL_SYSTEM.format(role=t.role_title, level=LEVEL_NAMES.get(t.level or "", "not given"))
+    if t.language == "ar":
+        system += ARABIC_OVERALL
     graded = [
         {"question": e.question, "verdict": e.verdict, "answer_summary": e.answer_summary,
          "explanation": e.explanation}

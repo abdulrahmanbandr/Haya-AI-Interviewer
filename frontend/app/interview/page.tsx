@@ -232,11 +232,11 @@ export default function InterviewPage() {
           <Reveal delay={200} className="card glass">
             <p className="badge glass">Your interview is ready</p>
             <h1>{plan?.role_title ?? "…"}</h1>
-            {plan && <p className="meta">{plan.questions.length} questions · about {Math.round(plan.minutes)} minutes</p>}
+            {plan && <p className="meta">{plan.questions.length} questions · about {Math.round(plan.minutes)} minutes{plan.language === "ar" && " · in Arabic"}</p>}
             <ul className="tips">
               <li>Use headphones and find a quiet room.</li>
               <li>Take your time — pausing to think is fine.</li>
-              <li>Say “goodbye” or press End any time to finish early.</li>
+              <li>Say {plan?.language === "ar" ? <bdi lang="ar">«مع السلامة»</bdi> : "“goodbye”"} or press End any time to finish early.</li>
             </ul>
             <button className="pill" onClick={start} disabled={!plan || phase === "connecting"}>
               {phase === "connecting" ? "Connecting…" : "Start interview"}

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createPlan, getStatus, type Level } from "@/lib/api";
+import { createPlan, getStatus, type Language, type Level } from "@/lib/api";
 import { startNew } from "@/lib/session";
 
 const LEVELS: { value: Level; label: string }[] = [
@@ -10,6 +10,11 @@ const LEVELS: { value: Level; label: string }[] = [
   { value: "1-3", label: "1–3" },
   { value: "3-5", label: "3–5" },
   { value: "5+", label: "5+" },
+];
+
+const LANGUAGES: { value: Language; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "ar", label: "العربية" },
 ];
 
 const STEPS = ["Reading your CV…", "Picking out your projects and skills…", "Writing your interview questions…", "Almost ready…"];
@@ -21,6 +26,7 @@ export default function UploadBar() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [level, setLevel] = useState<Level>("0-1");
+  const [language, setLanguage] = useState<Language>("en");
   const [jd, setJd] = useState("");
   const [showJd, setShowJd] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -63,7 +69,7 @@ export default function UploadBar() {
     if (!file) { setError("Choose your CV first."); return; }
     setError(""); setBusy(true); setStep(0);
     try {
-      const { plan, pass } = await createPlan(file, level, jd);
+      const { plan, pass } = await createPlan(file, level, jd, language);
       startNew(plan, pass);
       router.push("/interview");
     } catch (err) {
@@ -77,7 +83,7 @@ export default function UploadBar() {
       <div className="panel glass busy" role="status" aria-live="polite" id="start">
         <span className="spinner" aria-hidden="true" />
         <span key={step} className="step">{STEPS[step]}</span>
-        <span className="hint">This takes about 20 seconds.</span>
+        <span className="hint">This takes about 10 seconds.</span>
         <style>{styles}</style>
       </div>
     );
@@ -146,7 +152,24 @@ export default function UploadBar() {
         </div>
       </fieldset>
 
-      {/* 3. Optional job description */}
+      {/* 3. Interview language */}
+      <fieldset className="field">
+        <legend className="label">Interview language</legend>
+        <div className="seg two" role="radiogroup" aria-label="Interview language">
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.value} type="button" role="radio" aria-checked={language === l.value} lang={l.value}
+              className={`seg-btn ${language === l.value ? "on" : ""}`}
+              onClick={() => setLanguage(l.value)}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+        {language === "ar" && <p className="hint">Haya speaks Saudi dialect. Your CV can be in Arabic or English.</p>}
+      </fieldset>
+
+      {/* 4. Optional job description */}
       <div className="field">
         {showJd ? (
           <>
@@ -191,6 +214,7 @@ const styles = `
 
   .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; padding: 0.3rem; border-radius: 9999px;
          background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); }
+  .seg.two { grid-template-columns: repeat(2, 1fr); }
   .seg-btn { height: 2.5rem; border-radius: 9999px; font-size: 0.9rem; color: var(--body-muted);
              transition: background var(--duration-fast) var(--ease-entrance), color var(--duration-fast); }
   .seg-btn:hover { color: var(--heading); }

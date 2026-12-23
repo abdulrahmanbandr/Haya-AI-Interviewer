@@ -3,13 +3,15 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Level = "0-1" | "1-3" | "3-5" | "5+";
+export type Language = "en" | "ar"; // ar = Saudi dialect
 export type Verdict = "correct" | "partially_correct" | "incorrect" | "not_answered";
 
 export interface Plan {
   role_title: string; level: Level; minutes: number; questions: string[]; keyterms: string[];
+  language?: Language;
 }
 export interface Transcript {
-  role_title: string; level: Level | null; questions: string[]; questions_asked: number;
+  role_title: string; level: Level | null; language?: Language; questions: string[]; questions_asked: number;
   end_reason: string; started_at: string;
   turns: { speaker: "interviewer" | "candidate"; text: string; question_idx: number | null }[];
 }
@@ -28,7 +30,7 @@ export interface Evaluation {
   evidence: string[]; explanation: string; ideal_answer: string;
 }
 export interface Report {
-  interview: { role_title: string; level: Level | null; started_at: string;
+  interview: { role_title: string; level: Level | null; language?: Language; started_at: string;
                questions_total: number; questions_answered: number; end_reason: string };
   overall: { summary: string; strengths: string[]; weak_areas: string[]; structure_feedback: string };
   evaluations: Evaluation[];
@@ -63,11 +65,12 @@ export async function getStatus(): Promise<{ free_total: number; free_left: numb
   return (await send("/api/status")).json();
 }
 
-export async function createPlan(cv: File, level: Level, jobDescription: string): Promise<{ plan: Plan; pass: SignedPass }> {
+export async function createPlan(cv: File, level: Level, jobDescription: string, language: Language): Promise<{ plan: Plan; pass: SignedPass }> {
   const body = new FormData();
   body.append("cv", cv);
   body.append("level", level);
   body.append("job_description", jobDescription);
+  body.append("language", language);
   return (await send("/api/plans", { method: "POST", body })).json();
 }
 

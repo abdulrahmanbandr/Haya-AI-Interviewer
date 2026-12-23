@@ -2,6 +2,7 @@
 
 Run from agent/:
     uv run main.py console     # talk through your Mac's mic/speakers (use headphones)
+    INTERVIEW_LANGUAGE=ar uv run main.py console   # the same, in Saudi Arabic
     uv run textmode.py         # type instead of talk: no voice, no LiveKit, no Fish cost
 
 Use a CV-based plan from the backend planner:
@@ -33,7 +34,7 @@ from livekit.agents import (
 from livekit.agents.worker import ServerEnvOption
 from livekit.plugins import fishaudio, silero
 
-from interview import DEFAULT_PLAN, load_plan, plan_from_metadata
+from interview import DEFAULT_PLANS, load_plan, plan_from_metadata
 from interviewer import Interviewer
 from latency import attach_metrics
 from transcript import TranscriptRecorder
@@ -60,18 +61,19 @@ def choose_plan(room_name: str, metadata: str):
         return plan_from_metadata(metadata)
     if settings.INTERVIEW_PLAN:  # console / local testing
         return load_plan(settings.INTERVIEW_PLAN)
-    return DEFAULT_PLAN
+    return DEFAULT_PLANS[settings.INTERVIEW_LANGUAGE]
 
 
 @server.rtc_session()
 async def entrypoint(ctx: JobContext) -> None:
     plan = choose_plan(ctx.job.room.name, ctx.job.room.metadata)
     logger.info("plan: %s (%d questions)", plan.role_title, len(plan.questions))
+    voice = settings.VOICES[plan.language]
     session = AgentSession(
         # Keyterms from the CV help the recognizer with technical words.
         stt=fishaudio.STT(model="transcribe-stream-2", keyterms=plan.keyterms or settings.DEFAULT_KEYTERMS),
-        llm=settings.build_llm(),
-        tts=fishaudio.TTS(latency_mode="balanced"),
+        llm=settings.build_llm(plan.language),
+        tts=fishaudio.TTS(latency_mode="balanced", **({"voice_id": voice} if voice else {})),
         vad=ctx.proc.userdata["vad"],
         turn_handling=TurnHandlingOptions(
             turn_detection=inference.TurnDetector(),

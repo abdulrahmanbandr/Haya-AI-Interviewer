@@ -5,6 +5,8 @@ Run from agent/:
     uv run textmode.py --auto weak      # an LLM plays the candidate: strong | average | weak
     uv run textmode.py --plan data/plans/junior_speech.json --auto average   # CV-based plan
 
+    uv run textmode.py --lang ar --auto average --json out.json   # Saudi Arabic, transcript kept
+
 Useful for fast prompt changes and for checking tool calls.
 """
 
@@ -12,6 +14,7 @@ import argparse
 import asyncio
 import json
 import logging
+from pathlib import Path
 
 import settings  # loads .env first
 from livekit.agents import AgentSession
@@ -45,18 +48,25 @@ def print_events(result) -> None:
             print(f"{DIM}  [-> {item.output}]{RESET}")
 
 
+SAUDI_RULES = (
+    " Speak only casual Saudi dialect written in Arabic script (never formal Arabic), with technical "
+    "words in English letters, the way young Saudi engineers really talk."
+)
+
+
 class FakeCandidate:
     """An LLM that answers as a candidate with a given skill level."""
 
     def __init__(self, persona: str, plan: Plan) -> None:
-        self.model = settings.build_llm()
+        self.model = settings.build_llm(plan.language)
         self.ctx = lk.ChatContext()
         background = (
             f" Your CV, as a profile: {json.dumps(plan.profile)}. Answer in line with it."
             if plan.profile
             else f" You are applying for: {plan.role_title}."
         )
-        self.ctx.add_message(role="system", content=PERSONAS[persona] + background + CANDIDATE_RULES)
+        self.ctx.add_message(role="system", content=PERSONAS[persona] + background + CANDIDATE_RULES
+                             + (SAUDI_RULES if plan.language == "ar" else ""))
 
     async def answer(self, interviewer_text: str) -> str:
         self.ctx.add_message(role="user", content=interviewer_text)
@@ -77,20 +87,20 @@ def last_interviewer_text(session: AgentSession) -> str:
     return ""
 
 
-async def main(auto: str | None, plan_path: str | None) -> None:
+async def main(auto: str | None, plan_path: str | None, lang: str, json_path: str | None) -> None:
     logging.basicConfig(level=logging.WARNING)
     logging.getLogger("interviewer").setLevel(logging.INFO)
     logging.getLogger("transcript").setLevel(logging.INFO)
     # The built-in end_call tool logs a harmless error here because text mode has no LiveKit job.
     logging.getLogger("livekit").setLevel(logging.CRITICAL)
 
-    plan = load_plan(plan_path or settings.INTERVIEW_PLAN)
+    plan = load_plan(plan_path or settings.INTERVIEW_PLAN, lang)
     print(f"{DIM}Plan: {plan.role_title}, {len(plan.questions)} questions{RESET}")
     agent = Interviewer(plan)
     candidate = FakeCandidate(auto, plan) if auto else None
     closed = asyncio.Event()
 
-    async with settings.build_llm() as model, AgentSession(llm=model) as session:
+    async with settings.build_llm(plan.language) as model, AgentSession(llm=model) as session:
         session.on("close", lambda _: closed.set())
         recorder = TranscriptRecorder(session, agent, source="text")
         await session.start(agent)
@@ -114,6 +124,8 @@ async def main(auto: str | None, plan_path: str | None) -> None:
                 break  # session already closed (e.g. the agent called end_call)
 
         await recorder.save()
+        if json_path:
+            Path(json_path).write_text(json.dumps(recorder.payload(), ensure_ascii=False, indent=1))
 
     s = agent.state
     print(f"\n{DIM}Done: question {min(s.index + 1, len(s.questions))}/{len(s.questions)}, "
@@ -124,8 +136,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--auto", choices=PERSONAS, help="let an LLM play the candidate")
     parser.add_argument("--plan", help="plan JSON from backend/plan_cli.py (default: INTERVIEW_PLAN or generic)")
+    parser.add_argument("--lang", choices=["en", "ar"], default=settings.INTERVIEW_LANGUAGE)
+    parser.add_argument("--json", help="write the transcript to this file (testing only)")
     try:
         args = parser.parse_args()
-        asyncio.run(main(args.auto, args.plan))
+        asyncio.run(main(args.auto, args.plan, args.lang, args.json))
     except (KeyboardInterrupt, EOFError):
         pass

@@ -11,6 +11,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from language import SAUDI_JUNIOR_PLAN
+
 # Asked in order. The LLM rephrases each one naturally and may add short follow-ups.
 JUNIOR_AI_ENGINEER_PLAN = [
     "Walk me through a machine learning project you are proud of. What problem did it solve, and what was your part?",
@@ -31,16 +33,21 @@ class Plan:
     keyterms: list[str] = field(default_factory=list)
     max_minutes: float | None = None  # None = use INTERVIEW_MAX_MINUTES
     level: str | None = None  # "0-1", "1-3", "3-5", "5+"; None for the default plan
+    language: str = "en"  # "en" or "ar" (Saudi dialect), see language.py
     profile: dict = field(default_factory=dict)  # parsed CV, used by text-mode fake candidates
 
 
 DEFAULT_PLAN = Plan(role_title="junior AI engineer", questions=JUNIOR_AI_ENGINEER_PLAN)
+DEFAULT_PLANS = {
+    "en": DEFAULT_PLAN,
+    "ar": Plan(role_title="junior AI engineer", questions=SAUDI_JUNIOR_PLAN, language="ar"),
+}
 
 
-def load_plan(path: str | Path | None) -> Plan:
-    """Load a plan file from the backend planner. No path = the default plan."""
+def load_plan(path: str | Path | None, language: str = "en") -> Plan:
+    """Load a plan file from the backend planner. No path = the default plan in that language."""
     if not path:
-        return DEFAULT_PLAN
+        return DEFAULT_PLANS[language]
     path = Path(path)
     if not path.is_absolute() and not path.exists():
         path = Path(__file__).resolve().parent.parent / path  # relative to the project root
@@ -57,6 +64,7 @@ def load_plan(path: str | Path | None) -> Plan:
         keyterms=data.get("keyterms", []),
         max_minutes=data.get("max_minutes"),
         level=data.get("level"),
+        language=data.get("language", "en"),
         profile=data.get("profile", {}),
     )
 
@@ -98,4 +106,5 @@ def plan_from_metadata(metadata: str) -> Plan:
         keyterms=list(data.get("keyterms", [])),
         max_minutes=data.get("minutes"),
         level=data.get("level"),
+        language=data.get("language", "en"),
     )

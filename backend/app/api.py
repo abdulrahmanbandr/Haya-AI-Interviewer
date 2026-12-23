@@ -30,7 +30,7 @@ from typing import Annotated, get_args
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from livekit import api as lk
 from pydantic import BaseModel, Field
 
@@ -40,7 +40,7 @@ from app.export import to_pdf
 from app import guard
 from app.signing import BadPass, sign, verify
 from app.planner import build_plan
-from app.schemas import Level, OverallFeedback, QuestionEvaluation
+from app.schemas import Language, Level, OverallFeedback, QuestionEvaluation
 
 logger = logging.getLogger("api")
 
@@ -78,6 +78,11 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(TimeoutError)
+async def too_slow(_request: Request, _exc: TimeoutError) -> JSONResponse:
+    return JSONResponse({"detail": "Haya is taking too long right now. Please try again in a minute."}, 503)
+
+
 @app.get("/api/status")
 async def status():
     return {"free_total": guard.FREE_INTERVIEWS, "free_left": await guard.free_left()}
@@ -89,6 +94,7 @@ async def status():
 class Plan(BaseModel):
     role_title: str = Field(max_length=200)
     level: Level
+    language: Language = "en"
     minutes: float = Field(ge=5, le=30)
     questions: list[str] = Field(min_length=1, max_length=12)
     keyterms: list[str] = Field(default_factory=list, max_length=30)
@@ -108,6 +114,7 @@ class Turn(BaseModel):
 class TranscriptIn(BaseModel):
     role_title: str = Field(max_length=200)
     level: Level | None = None
+    language: Language = "en"
     questions: list[str] = Field(max_length=12)
     questions_asked: int = Field(ge=0, le=12)
     end_reason: str = Field(max_length=100)
@@ -131,16 +138,19 @@ async def create_plan(
     level: Annotated[str, Form()],
     job_description: Annotated[str, Form()] = "",
     minutes: Annotated[float, Form()] = 20,
+    language: Annotated[str, Form()] = "en",
 ):
-    """Upload a CV and get an interview plan back. Takes ~15-25 s (two LLM calls)."""
+    """Upload a CV and get an interview plan back. Takes ~10 s (two LLM calls)."""
     await guard.check_allowed(request)  # don't spend on a CV if they can't have an interview
     plan_limit.check(request)
-    return await run_in_threadpool(_make_plan, cv, level, job_description, minutes)
+    return await run_in_threadpool(_make_plan, cv, level, job_description, minutes, language)
 
 
-def _make_plan(cv: UploadFile, level: str, job_description: str, minutes: float) -> dict:
+def _make_plan(cv: UploadFile, level: str, job_description: str, minutes: float, language: str) -> dict:
     if level not in get_args(Level):
         raise HTTPException(422, f"level must be one of {', '.join(get_args(Level))}")
+    if language not in get_args(Language):
+        raise HTTPException(422, f"language must be one of {', '.join(get_args(Language))}")
     suffix = Path(cv.filename or "").suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
         raise HTTPException(422, "Please upload a PDF or Word (.docx) file.")
@@ -158,8 +168,8 @@ def _make_plan(cv: UploadFile, level: str, job_description: str, minutes: float)
         except CVError as e:
             raise HTTPException(422, str(e))
     profile = parse_profile(text)
-    built = build_plan(profile, level, job_description.strip() or None, minutes)
-    plan = Plan(role_title=built.role_title, level=level, minutes=minutes,
+    built = build_plan(profile, level, job_description.strip() or None, minutes, language)
+    plan = Plan(role_title=built.role_title, level=level, language=language, minutes=minutes,
                 questions=[q.text for q in built.questions], keyterms=built.keyterms)
     # The plan comes back to the browser with a signed pass: only this exact plan can start a call.
     return {"plan": plan.model_dump(), "pass": sign("plan", plan.model_dump(), PLAN_PASS_TTL_S)}
@@ -213,7 +223,7 @@ def _report_json(r: Report) -> dict:
     t = r.transcript
     return {
         "interview": {
-            "role_title": t.role_title, "level": t.level, "started_at": t.started_at,
+            "role_title": t.role_title, "level": t.level, "language": t.language, "started_at": t.started_at,
             "questions_total": len(t.questions), "questions_answered": len(r.evaluations),
             "end_reason": t.end_reason,
         },
@@ -242,6 +252,7 @@ async def create_report(request: Request, transcript_pass: SignedPass):
     transcript = Transcript(
         id="", role_title=t.role_title, level=t.level, questions=t.questions,
         questions_asked=min(t.questions_asked, len(t.questions)), end_reason=t.end_reason,
+        language=t.language,
         started_at=t.started_at or datetime.now(timezone.utc).isoformat(),
         turns=[turn.model_dump() for turn in t.turns],
     )
@@ -257,7 +268,8 @@ def report_pdf(request: Request, r: ReportIn):
     t = Transcript(id="", role_title=str(i.get("role_title", "")), level=i.get("level"),
                    questions=[""] * int(i.get("questions_total", len(r.evaluations))),
                    questions_asked=len(r.evaluations), end_reason=str(i.get("end_reason", "")),
-                   started_at=str(i.get("started_at", "")))
+                   started_at=str(i.get("started_at", "")),
+                   language="ar" if i.get("language") == "ar" else "en")
     with tempfile.NamedTemporaryFile(suffix=".pdf") as tmp:
         to_pdf(Report(transcript=t, evaluations=r.evaluations, overall=r.overall), Path(tmp.name))
         pdf = Path(tmp.name).read_bytes()
